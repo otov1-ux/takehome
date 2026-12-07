@@ -75,8 +75,17 @@ export function assess(h: HoldingInput): Holding {
       `Only about ${formatUsd(h.liquidityUsd ?? 0)} of liquidity. Selling all of yours at once could cost roughly ${lossPct}% of its value.`,
     );
   }
-  if (hasPrice && h.volume24hUsd !== null && h.volume24hUsd < 1000 && verdict !== "none") {
-    reasons.push(`Very little trading: about ${formatUsd(h.volume24hUsd)} changed hands in the last 24 hours.`);
+  if (hasPrice && h.volume24hUsd !== null && verdict !== "none") {
+    if (verdict === "easy" && paperUsd >= 1 && h.volume24hUsd < paperUsd) {
+      // Liquidity looks fine on paper, but nobody is trading: treat the market as thin.
+      verdict = "thin";
+      reasons.length = 0;
+      reasons.push(
+        `Hardly anyone is trading it: about ${formatUsd(h.volume24hUsd)} changed hands in the last 24 hours, less than what you hold.`,
+      );
+    } else if (h.volume24hUsd < 1000) {
+      reasons.push(`Very little trading: about ${formatUsd(h.volume24hUsd)} changed hands in the last 24 hours.`);
+    }
   }
   if (h.freezable) reasons.push("The issuer can freeze this token in your wallet.");
   if (h.mintable) reasons.push("The issuer can still create more of this token.");

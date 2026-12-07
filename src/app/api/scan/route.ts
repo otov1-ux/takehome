@@ -13,19 +13,23 @@ export async function GET(request: Request) {
 
   try {
     const wallet = await getWalletTokens(address);
+    // Wrapped SOL is the same asset as SOL: fold it into one row.
+    const wrappedSol = wallet.balances.get(WSOL) ?? 0;
+    wallet.balances.delete(WSOL);
+    const solAmount = wallet.sol + wrappedSol;
     const allMints = [...wallet.balances.keys()];
     const mints = allMints.slice(0, MAX_TOKENS - 1);
     const [markets, flags] = await Promise.all([getTokenMarkets([WSOL, ...mints]), getMintFlags(mints)]);
 
     const inputs: HoldingInput[] = [];
     const sol = markets.get(WSOL);
-    if (wallet.sol > 0) {
+    if (solAmount > 0) {
       inputs.push({
         mint: WSOL,
         symbol: "SOL",
         name: "Solana",
         image: sol?.image ?? null,
-        amount: wallet.sol,
+        amount: solAmount,
         priceUsd: sol?.priceUsd ?? null,
         liquidityUsd: sol?.liquidityUsd ?? null,
         volume24hUsd: sol?.volume24hUsd ?? null,

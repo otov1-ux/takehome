@@ -1,36 +1,52 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sellable
 
-## Getting Started
+**Your wallet says $1,240. How much of it could you actually sell?**
 
-First, run the development server:
+Sellable reads a Solana wallet and shows two numbers side by side: the *paper value* (price × balance, what wallet apps show) and an estimate of what the market could really pay for it, token by token, in plain language.
+
+Built for the Long Tail hackathon (CoinGecko API × Superteam), Consumer Apps track. Work started 8 Dec 2026; nothing here predates the hackathon.
+
+> Status: early build. This README is updated as features land and only describes what works today.
+
+## What works today
+
+- Paste any Solana address (or connect a wallet through Wallet Standard) and get paper value vs estimated sellable value.
+- Per-token verdicts: Easy to sell, Thin market, Hard to sell, No market, each with the reason in one sentence and the numbers behind it.
+- Flags read from chain: whether the issuer can still freeze or mint the token.
+- Read-only. The app never asks for a signature and never holds funds.
+
+## How Coingecko API is used
+
+All calls are made from the server (`src/lib/coingecko.ts`), cached, with backoff on HTTP 429.
+
+| Endpoint | Used for |
+|---|---|
+| `/onchain/networks/solana/tokens/multi/{addresses}` | Price, total pool liquidity (`total_reserve_in_usd`) and 24h volume for every token in the wallet |
+
+Without an API key the app falls back to the keyless public endpoints (same data shape, much lower rate limit, 30 tokens per scan). Data is credited on screen as "Data by Coingecko API".
+
+## How Solana is used
+
+Mainnet, read-only, over JSON-RPC from the server (`src/lib/solana.ts`):
+
+- `getBalance` and `getTokenAccountsByOwner` (Token and Token-2022 programs) for the wallet's holdings
+- `getMultipleAccounts` on the mint accounts for mint and freeze authority
+- Wallet Standard `standard:connect` in the browser to read the connected wallet's public address
+
+## The estimate, stated honestly
+
+"Sellable now" is an estimate, not a quote. For each token it applies a constant-product price-impact model to the token's total pool liquidity as reported by CoinGecko: `out = v / (1 + 2v / L)`, where `v` is the paper value and `L` the total reserve in USD. Concentrated-liquidity pools and routing can do better or worse. If a token traded less in 24 hours than the wallet holds, it is marked Thin market regardless of pool size. Tokens with no price count as $0 on both sides.
+
+## Run it
 
 ```bash
+npm install
+cp .env.example .env.local   # optional: add COINGECKO_API_KEY and SOLANA_RPC_URL
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Stack and credits
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Next.js (App Router), TypeScript, Tailwind CSS, `@wallet-standard/app`. Started from `create-next-app`; everything under `src/` is written for this project. Market data by CoinGecko. MIT license.

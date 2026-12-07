@@ -72,3 +72,12 @@ test("isSolanaAddress", () => {
   assert.ok(!isSolanaAddress("hello"));
   assert.ok(!isSolanaAddress("So1111111111111111111111111111111111111111O")); // O is not base58
 });
+
+test("assess: deep pool but almost no trading is downgraded to thin", () => {
+  const h = assess({ ...base, volume24hUsd: 5 });
+  assert.equal(h.verdict, "thin");
+  assert.equal(h.reasons.length, 1);
+  assert.match(h.reasons[0], /Hardly anyone is trading/);
+  // tiny holdings are not downgraded
+  assert.equal(assess({ ...base, amount: 0.5, volume24hUsd: 0.1 }).verdict, "easy");
+});

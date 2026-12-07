@@ -1,0 +1,103 @@
+import "server-only";
+import { UpstreamError } from "./coingecko";
+
+// Read-only Solana mainnet access over JSON-RPC. No keys in the client: any
+// keyed RPC URL lives in SOLANA_RPC_URL on the server.
+
+const RPCS = [process.env.SOLANA_RPC_URL, "https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"].filter(
+  (u): u is string => Boolean(u),
+);
+
+export const WSOL = "So11111111111111111111111111111111111111112";
+const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+
+async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+  let lastStatus = 502;
+  for (const url of RPCS) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) {
+        lastStatus = res.status;
+        continue;
+      }
+      const json = (await res.json()) as { result?: T; error?: { message?: string } };
+      if (json.error || json.result === undefined) continue;
+      return json.result;
+    } catch {
+      // try the next endpoint
+    }
+  }
+  throw new UpstreamError("solana", lastStatus, "Could not read this wallet from Solana right now.");
+}
+
+export interface WalletTokens {
+  sol: number;
+  /** mint -> ui amount, fungible tokens with a balance only */
+  balances: Map<string, number>;
+  emptyAccounts: number;
+  nftLike: number;
+}
+
+interface ParsedTokenAccounts {
+  value: {
+    account: { data: { parsed?: { info?: { mint?: string; tokenAmount?: { uiAmount?: number | null; decimals?: number; amount?: string } } } } };
+  }[];
+}
+
+export async function getWalletTokens(owner: string): Promise<WalletTokens> {
+  const [bal, a, b] = await Promise.all([
+    rpc<{ value: number }>("getBalance", [owner]),
+    rpc<ParsedTokenAccounts>("getTokenAccountsByOwner", [owner, { programId: TOKEN_PROGRAM }, { encoding: "jsonParsed" }]),
+    rpc<ParsedTokenAccounts>("getTokenAccountsByOwner", [owner, { programId: TOKEN_2022_PROGRAM }, { encoding: "jsonParsed" }]),
+  ]);
+  const balances = new Map<string, number>();
+  let emptyAccounts = 0;
+  let nftLike = 0;
+  for (const acc of [...a.value, ...b.value]) {
+    const info = acc.account.data.parsed?.info;
+    const mint = info?.mint;
+    const amt = info?.tokenAmount;
+    if (!mint || !amt) continue;
+    const ui = amt.uiAmount ?? 0;
+    if (ui <= 0) {
+      emptyAccounts += 1;
+      continue;
+    }
+    if (amt.decimals === 0 && ui <= 1) {
+      nftLike += 1;
+      continue;
+    }
+    balances.set(mint, (balances.get(mint) ?? 0) + ui);
+  }
+  return { sol: bal.value / 1e9, balances, emptyAccounts, nftLike };
+}
+
+export interface MintFlags {
+  freezable: boolean;
+  mintable: boolean;
+}
+
+interface ParsedMints {
+  value: ({ data: { parsed?: { info?: { mintAuthority?: string | null; freezeAuthority?: string | null } } } } | null)[];
+}
+
+/** Who can still freeze or mint each token, read straight from the mint accounts. */
+export async function getMintFlags(mints: string[]): Promise<Map<string, MintFlags>> {
+  const out = new Map<string, MintFlags>();
+  for (let i = 0; i < mints.length; i += 100) {
+    const chunk = mints.slice(i, i + 100);
+    const res = await rpc<ParsedMints>("getMultipleAccounts", [chunk, { encoding: "jsonParsed" }]);
+    res.value.forEach((acc, j) => {
+      const info = acc?.data.parsed?.info;
+      out.set(chunk[j], { freezable: Boolean(info?.freezeAuthority), mintable: Boolean(info?.mintAuthority) });
+    });
+  }
+  return out;
+}

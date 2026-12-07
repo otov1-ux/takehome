@@ -23,7 +23,87 @@ const VERDICT: Record<Verdict, { label: string; cls: string }> = {
   none: { label: "No market", cls: "bg-rose-500/15 text-rose-300" },
 };
 
+// A public account that strangers keep sending junk tokens to: a good stress test.
+const EXAMPLE = "So11111111111111111111111111111111111111112";
+
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+
+function headline(s: Summary): string {
+  if (s.paperUsd === 0) return "Nothing in this wallet has a market price right now.";
+  const pct = Math.round(s.keepRatio * 100);
+  const gap = s.paperUsd - s.sellableUsd;
+  const dead = s.counts.none > 0 ? ` ${s.counts.none} token${s.counts.none === 1 ? " has" : "s have"} no market at all.` : "";
+  if (pct >= 99) return `Nearly all of the priced value here could be sold at today's prices.${dead}`;
+  return `About ${pct}% of what this wallet shows could be sold today. Roughly ${formatUsd(gap)} would be lost to thin markets.${dead}`;
+}
+
+function Icon({ h }: { h: Holding }) {
+  const [broken, setBroken] = useState(false);
+  if (!h.image || broken) {
+    return (
+      <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white/70">
+        {h.symbol.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?"}
+      </span>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- token icons come from many third-party hosts
+    <img
+      src={h.image}
+      alt=""
+      width={36}
+      height={36}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(true)}
+      className="h-9 w-9 shrink-0 rounded-full bg-white/10 object-cover"
+    />
+  );
+}
+
+function Row({ h, open, onToggle }: { h: Holding; open: boolean; onToggle: () => void }) {
+  return (
+    <li className="rounded-xl border border-white/10 bg-white/[0.03]">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-3 px-3 py-3 text-left sm:px-4">
+        <Icon h={h} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{h.symbol}</span>
+          <span className="block truncate text-xs text-white/50">{h.name}</span>
+        </span>
+        <span className="shrink-0 text-right">
+          <span className="block text-sm tabular-nums">{formatUsd(h.sellableUsd)}</span>
+          <span className="block text-xs tabular-nums text-white/50">of {formatUsd(h.paperUsd)}</span>
+        </span>
+        <span className={`hidden shrink-0 rounded-full px-2.5 py-1 text-xs font-medium min-[420px]:inline ${VERDICT[h.verdict].cls}`}>
+          {VERDICT[h.verdict].label}
+        </span>
+      </button>
+      {open && (
+        <div className="border-t border-white/10 px-4 py-3 text-sm text-white/75">
+          <p className={`mb-2 inline-block rounded-full px-2.5 py-1 text-xs font-medium min-[420px]:hidden ${VERDICT[h.verdict].cls}`}>
+            {VERDICT[h.verdict].label}
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            {h.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-white/55">
+            <dt>Balance</dt>
+            <dd className="text-right tabular-nums">{h.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</dd>
+            <dt>Price</dt>
+            <dd className="text-right tabular-nums">{h.priceUsd === null ? "none" : `$${h.priceUsd.toPrecision(4)}`}</dd>
+            <dt>Pool liquidity</dt>
+            <dd className="text-right tabular-nums">{h.liquidityUsd === null ? "none" : formatUsd(h.liquidityUsd)}</dd>
+            <dt>24h volume</dt>
+            <dd className="text-right tabular-nums">{h.volume24hUsd === null ? "none" : formatUsd(h.volume24hUsd)}</dd>
+          </dl>
+          <p className="mt-3 break-all font-mono text-[11px] text-white/35">{h.mint}</p>
+        </div>
+      )}
+    </li>
+  );
+}
 
 export default function Scanner() {
   const { wallets, connect } = useWallets();
@@ -42,6 +122,7 @@ export default function Scanner() {
     }
     setState("loading");
     setError("");
+    setOpen(null);
     try {
       const res = await fetch(`/api/scan?address=${a}`);
       const json = await res.json();
@@ -69,6 +150,9 @@ export default function Scanner() {
 
   const s = result?.summary;
   const pct = s ? Math.round(s.keepRatio * 100) : 0;
+  const live = result?.holdings.filter((h) => h.verdict !== "none") ?? [];
+  const dead = result?.holdings.filter((h) => h.verdict === "none") ?? [];
+  const toggle = (mint: string) => setOpen(open === mint ? null : mint);
 
   return (
     <div className="w-full">
@@ -88,6 +172,7 @@ export default function Scanner() {
           onChange={(e) => setAddress(e.target.value)}
           placeholder="Paste a Solana wallet address"
           autoComplete="off"
+          autoCapitalize="off"
           spellCheck={false}
           className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-mono text-sm outline-none placeholder:text-white/40 focus:border-white/40"
         />
@@ -101,20 +186,27 @@ export default function Scanner() {
       </form>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-white/60">
-        {wallets.length === 0 ? (
-          <span>No wallet detected in this browser. Pasting an address works without one.</span>
-        ) : (
-          wallets.map((w, i) => (
-            <button
-              key={w.name}
-              type="button"
-              onClick={() => void onConnect(i)}
-              className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40"
-            >
-              Connect {w.name}
-            </button>
-          ))
-        )}
+        {wallets.map((w, i) => (
+          <button
+            key={w.name}
+            type="button"
+            onClick={() => void onConnect(i)}
+            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40"
+          >
+            Connect {w.name}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => {
+            setAddress(EXAMPLE);
+            void scan(EXAMPLE);
+          }}
+          className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40"
+        >
+          Try an example
+        </button>
+        {wallets.length === 0 && <span>No wallet needed: any public address works.</span>}
       </div>
 
       {state === "error" && (
@@ -124,8 +216,9 @@ export default function Scanner() {
       )}
 
       {state === "loading" && (
-        <div aria-live="polite" className="mt-6 animate-pulse space-y-3">
-          <div className="h-28 rounded-2xl bg-white/5" />
+        <div role="status" className="mt-6 animate-pulse space-y-3">
+          <span className="sr-only">Reading the wallet and pricing its tokens…</span>
+          <div className="h-32 rounded-2xl bg-white/5" />
           <div className="h-14 rounded-xl bg-white/5" />
           <div className="h-14 rounded-xl bg-white/5" />
         </div>
@@ -138,73 +231,44 @@ export default function Scanner() {
             <div className="mt-3 grid grid-cols-2 gap-4">
               <div>
                 <p className="text-sm text-white/60">Paper value</p>
-                <p className="text-2xl font-semibold sm:text-3xl">{formatUsd(s.paperUsd)}</p>
+                <p className="text-2xl font-semibold tabular-nums sm:text-3xl">{formatUsd(s.paperUsd)}</p>
               </div>
               <div>
                 <p className="text-sm text-white/60">Sellable now (est.)</p>
-                <p className="text-2xl font-semibold text-emerald-300 sm:text-3xl">{formatUsd(s.sellableUsd)}</p>
+                <p className="text-2xl font-semibold tabular-nums text-emerald-300 sm:text-3xl">{formatUsd(s.sellableUsd)}</p>
               </div>
             </div>
             <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10" aria-hidden>
               <div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} />
             </div>
-            <p className="mt-3 text-sm text-white/70">
-              {s.paperUsd === 0
-                ? "Nothing with a market price in this wallet."
-                : `About ${pct}% of what this wallet shows could be sold at today's prices. The rest would be lost to thin markets or has no market at all.`}
-            </p>
+            <p className="mt-3 text-sm text-white/75">{headline(s)}</p>
           </div>
 
-          {result.holdings.length === 0 ? (
-            <p className="mt-4 text-sm text-white/60">This wallet holds no tokens.</p>
-          ) : (
+          {result.holdings.length === 0 && <p className="mt-4 text-sm text-white/60">This wallet holds no tokens.</p>}
+
+          {live.length > 0 && (
             <ul className="mt-4 space-y-2">
-              {result.holdings.map((h) => (
-                <li key={h.mint} className="rounded-xl border border-white/10 bg-white/[0.03]">
-                  <button
-                    type="button"
-                    aria-expanded={open === h.mint}
-                    onClick={() => setOpen(open === h.mint ? null : h.mint)}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{h.symbol}</span>
-                      <span className="block truncate text-xs text-white/50">{h.name}</span>
-                    </span>
-                    <span className="text-right">
-                      <span className="block text-sm">{formatUsd(h.sellableUsd)}</span>
-                      <span className="block text-xs text-white/50">of {formatUsd(h.paperUsd)}</span>
-                    </span>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${VERDICT[h.verdict].cls}`}>
-                      {VERDICT[h.verdict].label}
-                    </span>
-                  </button>
-                  {open === h.mint && (
-                    <div className="border-t border-white/10 px-4 py-3 text-sm text-white/75">
-                      <ul className="list-disc space-y-1 pl-5">
-                        {h.reasons.map((r) => (
-                          <li key={r}>{r}</li>
-                        ))}
-                      </ul>
-                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-white/55">
-                        <dt>Balance</dt>
-                        <dd className="text-right">{h.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</dd>
-                        <dt>Price</dt>
-                        <dd className="text-right">{h.priceUsd === null ? "none" : `$${h.priceUsd.toPrecision(4)}`}</dd>
-                        <dt>Pool liquidity</dt>
-                        <dd className="text-right">{h.liquidityUsd === null ? "none" : formatUsd(h.liquidityUsd)}</dd>
-                        <dt>24h volume</dt>
-                        <dd className="text-right">{h.volume24hUsd === null ? "none" : formatUsd(h.volume24hUsd)}</dd>
-                      </dl>
-                    </div>
-                  )}
-                </li>
+              {live.map((h) => (
+                <Row key={h.mint} h={h} open={open === h.mint} onToggle={() => toggle(h.mint)} />
               ))}
             </ul>
           )}
 
+          {dead.length > 0 && (
+            <details className="mt-4 rounded-xl border border-white/10">
+              <summary className="cursor-pointer px-4 py-3 text-sm text-white/75">
+                {dead.length} token{dead.length === 1 ? "" : "s"} with no market, counted as $0
+              </summary>
+              <ul className="space-y-2 px-2 pb-2">
+                {dead.map((h) => (
+                  <Row key={h.mint} h={h} open={open === h.mint} onToggle={() => toggle(h.mint)} />
+                ))}
+              </ul>
+            </details>
+          )}
+
           <p className="mt-4 text-xs text-white/50">
-            {result.tokensFound > result.tokensShown && `Showing ${result.tokensShown} of ${result.tokensFound} tokens. `}
+            {result.tokensFound > result.tokensShown && `Priced ${result.tokensShown} of the ${result.tokensFound} tokens in this wallet. `}
             Sellable value is an estimate from each token&apos;s pool liquidity, not a quote. Balances read from Solana mainnet at{" "}
             {new Date(result.asOf).toLocaleTimeString()}.
           </p>

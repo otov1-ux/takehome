@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isSolanaAddress } from "@/lib/sellable";
 import { USDC, toRawAmount, usdcToUsd, type QuoteResult } from "@/lib/quote";
+import { allow, clientIp } from "@/lib/ratelimit";
 
 // Live cross-check for the estimate: asks Jupiter what selling this amount for
 // USDC would pay right now. Quote only: no wallet, no transaction is built.
@@ -46,6 +47,9 @@ async function getDecimals(mint: string): Promise<number | null> {
 const reply = (body: QuoteResult, status = 200) => NextResponse.json(body, { status });
 
 export async function GET(request: Request) {
+  if (!allow(`quote:${clientIp(request)}`, 30, 60_000)) {
+    return reply({ ok: false, reason: "Too many quote checks from this connection. Try again in a minute." }, 429);
+  }
   const params = new URL(request.url).searchParams;
   const mint = params.get("mint")?.trim() ?? "";
   const amount = Number(params.get("amount"));

@@ -2,10 +2,14 @@ import { NextResponse } from "next/server";
 import { COINGECKO_MODE, MAX_TOKENS, UpstreamError, getTokenMarkets } from "@/lib/coingecko";
 import { WSOL, getMintFlags, getWalletTokens } from "@/lib/solana";
 import { assess, isSolanaAddress, summarize, type HoldingInput } from "@/lib/sellable";
+import { allow, clientIp } from "@/lib/ratelimit";
 
 export const maxDuration = 30;
 
 export async function GET(request: Request) {
+  if (!allow(`scan:${clientIp(request)}`, 20, 60_000)) {
+    return NextResponse.json({ error: "Too many checks from this connection. Try again in a minute." }, { status: 429 });
+  }
   const address = new URL(request.url).searchParams.get("address")?.trim() ?? "";
   if (!isSolanaAddress(address)) {
     return NextResponse.json({ error: "That doesn't look like a Solana wallet address." }, { status: 400 });

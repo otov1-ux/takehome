@@ -34,15 +34,23 @@ export interface Summary {
 const MIN_LIQUIDITY_USD = 1;
 
 /**
+ * How hard a sale pushes the price, relative to reported pool liquidity.
+ * A plain constant-product pool with all liquidity in one place would be 2.
+ * Live quotes on 8 Dec 2026 (4 tokens x 3 sizes, up to half the pool) implied
+ * roughly 0.3 to 1.6, because routes use several pools and concentrated liquidity.
+ * 1.5 sits at the cautious end of that range, so estimates tend to err low.
+ */
+export const IMPACT_K = 1.5;
+
+/**
  * Estimated proceeds from selling `paperUsd` worth of a token into pools holding
- * `liquidityUsd` in total. Constant-product approximation: the token side of the
- * pools is about half the reported reserve, so out = v / (1 + 2v / L).
- * It is an estimate: concentrated-liquidity pools and routing can do better or worse.
+ * `liquidityUsd` in total: out = v / (1 + K * v / L).
+ * It is an estimate, not a quote: real routes can do better or worse.
  */
 export function estimateSellable(paperUsd: number, liquidityUsd: number | null): number {
   if (!Number.isFinite(paperUsd) || paperUsd <= 0) return 0;
   if (liquidityUsd === null || !Number.isFinite(liquidityUsd) || liquidityUsd < MIN_LIQUIDITY_USD) return 0;
-  return paperUsd / (1 + (2 * paperUsd) / liquidityUsd);
+  return paperUsd / (1 + (IMPACT_K * paperUsd) / liquidityUsd);
 }
 
 export function formatUsd(n: number): string {

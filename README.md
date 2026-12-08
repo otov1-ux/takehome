@@ -36,9 +36,9 @@ Mainnet, read-only, over JSON-RPC from the server (`src/lib/solana.ts`):
 
 ## The estimate, stated honestly
 
-"Sellable now" is an estimate, not a quote. For each token it applies a constant-product price-impact model to the token's total pool liquidity as reported by CoinGecko: `out = v / (1 + 2v / L)`, where `v` is the paper value and `L` the total reserve in USD. Concentrated-liquidity pools and routing can do better or worse. If a token traded less in 24 hours than the wallet holds, it is marked Thin market regardless of pool size. Tokens with no price count as $0 on both sides.
+"Sellable now" is an estimate, not a quote. For each token it applies a price-impact model to the token's total pool liquidity as reported by CoinGecko: `out = v / (1 + K·v / L)`, where `v` is the paper value, `L` the total reserve in USD and `K = 1.5`. A single constant-product pool would give `K = 2`; live quotes implied roughly 0.3 to 1.6 because real routes use several pools and concentrated liquidity, and 1.5 sits at the cautious end of that range. If a token traded less in 24 hours than the wallet holds, it is marked Thin market regardless of pool size. Tokens with no price count as $0 on both sides.
 
-To keep the estimate honest, each token has a "Check a live quote" button that asks Jupiter's Swap API what selling that amount for USDC would pay right now (quote only: no wallet, no transaction). In a first check on 8 Dec 2026 across 11 tokens in one wallet, 10 estimates were within 5% of the live quote and none was meaningfully above it; a token with a displayed price but no liquidity returned no route. It is a small sample and none of those holdings was large against its pool: see `docs/accuracy-check.md`.
+To keep the estimate honest, each token has a "Check a live quote" button that asks Jupiter's Swap API what selling that amount for USDC would pay right now (quote only: no wallet, no transaction). Checked on 8 Dec 2026 against live quotes: across 11 real holdings the estimate was within about 5% of the quote in 10 cases, and for hypothetical sales of 5%, 20% and 50% of a pool across four tokens it was at or below the live quote in 11 of 12 cases and within 1% in the other. It is a small sample: see `docs/accuracy-check.md`.
 
 ## Run it
 

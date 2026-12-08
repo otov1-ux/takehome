@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assess, estimateSellable, isSolanaAddress, summarize, type HoldingInput } from "./sellable.ts";
+import { IMPACT_K, assess, estimateSellable, isSolanaAddress, summarize, type HoldingInput } from "./sellable.ts";
 
 const base: HoldingInput = {
   mint: "So11111111111111111111111111111111111111112",
@@ -20,9 +20,11 @@ test("estimateSellable: deep pool keeps almost everything", () => {
   assert.ok(out > 99.9 && out < 100);
 });
 
-test("estimateSellable: selling half the pool's total reserve halves the value", () => {
-  // v = L/2 -> v / (1 + 1) = v/2
-  assert.equal(estimateSellable(500, 1000), 250);
+test("estimateSellable follows v / (1 + K v / L)", () => {
+  assert.equal(estimateSellable(500, 1000), 500 / (1 + IMPACT_K * 0.5));
+  // calibration points from live quotes: 5%, 20% and 50% of pool liquidity
+  const keep = (f: number) => Math.round((estimateSellable(1000 * f, 1000) / (1000 * f)) * 100);
+  assert.deepEqual([keep(0.05), keep(0.2), keep(0.5)], [93, 77, 57]);
 });
 
 test("estimateSellable: no or dust liquidity means nothing sellable", () => {
@@ -38,8 +40,8 @@ test("estimateSellable never exceeds paper value", () => {
 
 test("assess: verdict tiers", () => {
   assert.equal(assess(base).verdict, "easy");
-  assert.equal(assess({ ...base, liquidityUsd: 2000 }).verdict, "thin"); // 100/(1+0.1) = 90.9%
-  assert.equal(assess({ ...base, liquidityUsd: 200 }).verdict, "hard"); // 50%
+  assert.equal(assess({ ...base, liquidityUsd: 2000 }).verdict, "thin"); // 93%
+  assert.equal(assess({ ...base, liquidityUsd: 200 }).verdict, "hard"); // 57%
   assert.equal(assess({ ...base, liquidityUsd: null }).verdict, "none");
   assert.equal(assess({ ...base, priceUsd: null }).verdict, "none");
 });
@@ -61,7 +63,7 @@ test("assess: authority flags become reasons, not verdicts", () => {
 test("summarize adds up and counts", () => {
   const s = summarize([assess(base), assess({ ...base, liquidityUsd: 200 }), assess({ ...base, priceUsd: null })]);
   assert.equal(s.paperUsd, 200);
-  assert.ok(s.sellableUsd > 149 && s.sellableUsd < 150);
+  assert.ok(s.sellableUsd > 157 && s.sellableUsd < 157.2);
   assert.deepEqual(s.counts, { easy: 1, thin: 0, hard: 1, none: 1 });
   assert.equal(summarize([]).keepRatio, 0);
 });

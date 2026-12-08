@@ -39,13 +39,35 @@ The first model (a single constant-product pool, K = 2) was too pessimistic at l
 
 The first table above was produced with K = 2; with K = 1.5 those estimates move a little closer to the quotes.
 
+## Third check: thirteen other tokens
+
+Run 8 Dec 2026, about 05:09, after the change to K = 1.5. Tokens taken from GeckoTerminal's trending Solana pools (page 2) with $5k to $2.4M of total liquidity. Each was quoted for a sale worth 20% of its liquidity, where the model keeps 77%.
+
+| Token | Total liquidity | Live quote kept | Implied K |
+|---|---|---|---|
+| STRK | $267,928 | 97% | 0.13 |
+| STONK | $2,428,330 | 88% | 0.71 |
+| SI | $330,394 | 88% | 0.71 |
+| FLOAT | $103,669 | 84% | 0.93 |
+| Smug | $4,900 | 82% | 1.12 |
+| Squirrel | $16,439 | 81% | 1.14 |
+| MINT | $6,199 | 81% | 1.16 |
+| ANSEM | $602,590 | 81% | 1.17 |
+| PQC | $20,526 | 80% | 1.24 |
+| LAURA | $10,595 | 80% | 1.29 |
+| CALLOOOR | $13,923 | 79% | 1.31 |
+| JIMMY | $23,689 | 78% | 1.44 |
+| FIONA | $66,469 | 72% | 1.97 |
+
+Implied K ranged from 0.13 to 1.97 with a median of 1.16. The model's K = 1.5 was at or below the live quote for 12 of 13 tokens; for FIONA it was about five points too optimistic (77% against 72%), which is what a single constant-product pool looks like.
+
 ## What it shows
 - 10 of 11 estimates were within 5% of the live quote, and none was more than about 1% above it.
 - The outlier (Jesus, 0.85): the live quote was higher than the paper value itself, so the token's price moved between the price snapshot and the quote. That is price staleness, not the liquidity model.
 - Separately, the token with a displayed price and $0.47 of liquidity in the other example wallet returned "no route found", matching its $0 estimate.
 
 ## What it doesn't show
-- Small samples: eleven real holdings and four tokens at three sizes, all from one wallet's tokens in one hour. K = 1.5 is fitted to that sample and could be wrong for other tokens, especially ones with a single thin pool, where the old K = 2 may be closer.
+- Small samples: eleven real holdings, four tokens at three sizes and thirteen more at one size, all within two hours on one day. K = 1.5 is fitted to that sample and could be wrong for other tokens, especially ones with a single thin pool, where the old K = 2 may be closer.
 - A quote is not a fill. Real sales can do worse than the quote.
 
 Next: repeat on 30–50 tokens from other wallets, including tokens with a single pool, and adjust K if it drifts.

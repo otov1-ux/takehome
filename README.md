@@ -8,12 +8,21 @@ Built for the Long Tail hackathon (CoinGecko API × Superteam), Consumer Apps tr
 
 > Status: early build. This README is updated as features land and only describes what works today.
 
+## Screenshots
+
+Real mainnet wallets, captured from the running app on 8 Dec 2026.
+
+| A token with a price and no market | Estimate next to a live quote | "No route found" |
+|---|---|---|
+| ![Wallet showing $31,530 on paper and about $5 sellable](docs/screenshots/fake-price-wallet.jpg) | ![A thin-market token with the estimate and a live quote](docs/screenshots/live-quote.jpg) | ![Live quote check returning no route for the fake-priced token](docs/screenshots/no-route.jpg) |
+
 ## What works today
 
 - Paste any Solana address (or connect a wallet through Wallet Standard) and get paper value vs estimated sellable value.
 - Per-token verdicts: Easy to sell, Thin market, Hard to sell, No market, each with the reason in one sentence and the numbers behind it.
 - Flags read from chain: whether the issuer can still freeze or mint the token.
 - "What if I sold 25% / 50% / all" per token, and a live quote on demand to check the estimate against.
+- Shareable links: `/?a=<address>` opens straight to that wallet's result.
 - Read-only. The app never asks for a signature and never holds funds.
 
 ## How Coingecko API is used

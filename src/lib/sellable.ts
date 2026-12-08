@@ -64,7 +64,7 @@ export function assess(h: HoldingInput): Holding {
     reasons.push("No market price found for this token, so there may be nowhere to sell it.");
   } else if (sellableUsd === 0) {
     verdict = "none";
-    reasons.push("It has a price but no real liquidity behind it right now.");
+    reasons.push("It shows a price, but there is no real liquidity behind it, so you likely can't sell it. Tokens like this are often sent to wallets unasked to make them look richer.");
   } else if (keepRatio >= 0.98) {
     verdict = "easy";
     reasons.push("Deep market: selling all of it should barely move the price.");

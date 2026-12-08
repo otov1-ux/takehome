@@ -23,8 +23,11 @@ const VERDICT: Record<Verdict, { label: string; cls: string }> = {
   none: { label: "No market", cls: "bg-rose-500/15 text-rose-300" },
 };
 
-// A public account that strangers keep sending junk tokens to: a good stress test.
-const EXAMPLE = "So11111111111111111111111111111111111111112";
+// Public mainnet wallets picked on 8 Dec 2026 from recent buyers in small trending pools.
+const EXAMPLES = [
+  { label: "Example: active trader", address: "Hw7y1cj6MwnkuguZro4QaGX3XGiMw57aufPceP46tkhr" },
+  { label: "Example: a token with a fake price", address: "31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX" },
+];
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
@@ -34,7 +37,7 @@ function headline(s: Summary): string {
   const gap = s.paperUsd - s.sellableUsd;
   const dead = s.counts.none > 0 ? ` ${s.counts.none} token${s.counts.none === 1 ? " has" : "s have"} no market at all.` : "";
   if (pct >= 99) return `Nearly all of the priced value here could be sold at today's prices.${dead}`;
-  return `About ${pct}% of what this wallet shows could be sold today. Roughly ${formatUsd(gap)} would be lost to thin markets.${dead}`;
+  return `About ${pct}% of what this wallet shows could be sold today. Roughly ${formatUsd(gap)} of it is not really there: the markets are too thin, or missing.${dead}`;
 }
 
 function Icon({ h }: { h: Holding }) {
@@ -150,8 +153,10 @@ export default function Scanner() {
 
   const s = result?.summary;
   const pct = s ? Math.round(s.keepRatio * 100) : 0;
-  const live = result?.holdings.filter((h) => h.verdict !== "none") ?? [];
-  const dead = result?.holdings.filter((h) => h.verdict === "none") ?? [];
+  // Tokens that show a price but can't be sold stay in the main list: they are the point.
+  const isDead = (h: Holding) => h.verdict === "none" && h.paperUsd === 0;
+  const live = result?.holdings.filter((h) => !isDead(h)) ?? [];
+  const dead = result?.holdings.filter(isDead) ?? [];
   const toggle = (mint: string) => setOpen(open === mint ? null : mint);
 
   return (
@@ -196,16 +201,19 @@ export default function Scanner() {
             Connect {w.name}
           </button>
         ))}
-        <button
-          type="button"
-          onClick={() => {
-            setAddress(EXAMPLE);
-            void scan(EXAMPLE);
-          }}
-          className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40"
-        >
-          Try an example
-        </button>
+        {EXAMPLES.map((ex) => (
+          <button
+            key={ex.address}
+            type="button"
+            onClick={() => {
+              setAddress(ex.address);
+              void scan(ex.address);
+            }}
+            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40"
+          >
+            {ex.label}
+          </button>
+        ))}
         {wallets.length === 0 && <span>No wallet needed: any public address works.</span>}
       </div>
 
@@ -257,7 +265,7 @@ export default function Scanner() {
           {dead.length > 0 && (
             <details className="mt-4 rounded-xl border border-white/10">
               <summary className="cursor-pointer px-4 py-3 text-sm text-white/75">
-                {dead.length} token{dead.length === 1 ? "" : "s"} with no market, counted as $0
+                {dead.length} token{dead.length === 1 ? "" : "s"} with no price and no market, counted as $0
               </summary>
               <ul className="space-y-2 px-2 pb-2">
                 {dead.map((h) => (
@@ -267,7 +275,16 @@ export default function Scanner() {
             </details>
           )}
 
-          <p className="mt-4 text-xs text-white/50">
+          <details className="mt-4 text-xs text-white/60">
+            <summary className="cursor-pointer">How is &quot;sellable&quot; worked out?</summary>
+            <p className="mt-2">
+              For each token we take its total pool liquidity and estimate how far the price would fall if this wallet sold everything at
+              once (a constant-product model). A token that traded less in 24 hours than the wallet holds is marked thin whatever its pool
+              size. It is an estimate, not a quote: real routes can do better or worse.
+            </p>
+          </details>
+
+          <p className="mt-3 text-xs text-white/50">
             {result.tokensFound > result.tokensShown && `Priced ${result.tokensShown} of the ${result.tokensFound} tokens in this wallet. `}
             Sellable value is an estimate from each token&apos;s pool liquidity, not a quote. Balances read from Solana mainnet at{" "}
             {new Date(result.asOf).toLocaleTimeString()}.

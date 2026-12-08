@@ -81,3 +81,11 @@ test("assess: deep pool but almost no trading is downgraded to thin", () => {
   // tiny holdings are not downgraded
   assert.equal(assess({ ...base, amount: 0.5, volume24hUsd: 0.1 }).verdict, "easy");
 });
+
+test("assess: a priced token with no liquidity keeps its paper value but is unsellable", () => {
+  const h = assess({ ...base, amount: 31_525, liquidityUsd: 0 });
+  assert.equal(h.verdict, "none");
+  assert.equal(h.paperUsd, 31_525);
+  assert.equal(h.sellableUsd, 0);
+  assert.match(h.reasons[0], /no real liquidity/);
+});

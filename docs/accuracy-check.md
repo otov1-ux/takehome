@@ -17,7 +17,7 @@ Run 8 Dec 2026, about 04:07 Sofia time, on the live app. For every priced token 
 | AAPLx | easy | $3 | $3 | $3 | $426,173 | $381,426 | 1.00 |
 
 ## What it shows
-- 10 of 11 estimates were within 5% of the live quote; all 11 were at or below it except one at 1.01.
+- 10 of 11 estimates were within 5% of the live quote, and none was more than about 1% above it.
 - The outlier (Jesus, 0.85): the live quote was higher than the paper value itself, so the token's price moved between the price snapshot and the quote. That is price staleness, not the liquidity model.
 - Separately, the token with a displayed price and $0.47 of liquidity in the other example wallet returned "no route found", matching its $0 estimate.
 

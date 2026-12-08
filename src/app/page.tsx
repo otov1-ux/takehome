@@ -16,6 +16,25 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       <div className="mt-8">
         <Scanner initialAddress={initialAddress} />
       </div>
+      <section aria-labelledby="how" className="mt-14 border-t border-white/10 pt-8">
+        <h2 id="how" className="text-sm font-semibold text-white/80">
+          How it works
+        </h2>
+        <ol className="mt-4 grid gap-5 text-sm text-white/70 sm:grid-cols-3">
+          <li>
+            <p className="font-medium text-white">1. We read the wallet</p>
+            <p className="mt-1">Balances come straight from Solana. Nothing is signed and nothing moves.</p>
+          </li>
+          <li>
+            <p className="font-medium text-white">2. We look at each market</p>
+            <p className="mt-1">For every token: its price, how much liquidity sits behind it, and how much it actually trades.</p>
+          </li>
+          <li>
+            <p className="font-medium text-white">3. You see what is real</p>
+            <p className="mt-1">Paper value next to what you could sell for, with a plain reason for every token.</p>
+          </li>
+        </ol>
+      </section>
       <footer className="mt-auto pt-12 text-xs text-white/40">
         Read-only. Sellable never asks for a signature and never holds funds. Early build for the Long Tail hackathon.
       </footer>

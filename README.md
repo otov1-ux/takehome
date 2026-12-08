@@ -38,7 +38,7 @@ Mainnet, read-only, over JSON-RPC from the server (`src/lib/solana.ts`):
 
 "Sellable now" is an estimate, not a quote. For each token it applies a constant-product price-impact model to the token's total pool liquidity as reported by CoinGecko: `out = v / (1 + 2v / L)`, where `v` is the paper value and `L` the total reserve in USD. Concentrated-liquidity pools and routing can do better or worse. If a token traded less in 24 hours than the wallet holds, it is marked Thin market regardless of pool size. Tokens with no price count as $0 on both sides.
 
-To keep the estimate honest, each token has a "Check a live quote" button that asks Jupiter's Swap API what selling that amount for USDC would pay right now (quote only: no wallet, no transaction). In testing on 8 Dec 2026 the estimate landed a few percent below the live quote (for example $2,623 estimated against $2,759 quoted on $2,889 of paper value), and a token with a displayed price but no liquidity returned no route.
+To keep the estimate honest, each token has a "Check a live quote" button that asks Jupiter's Swap API what selling that amount for USDC would pay right now (quote only: no wallet, no transaction). In a first check on 8 Dec 2026 across 11 tokens in one wallet, 10 estimates were within 5% of the live quote and none was meaningfully above it; a token with a displayed price but no liquidity returned no route. It is a small sample and none of those holdings was large against its pool: see `docs/accuracy-check.md`.
 
 ## Run it
 

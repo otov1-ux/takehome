@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWallets } from "@/lib/useWallets";
 import { formatUsd, isSolanaAddress, type Holding, type Summary } from "@/lib/sellable";
 import Row from "./Row";
@@ -34,13 +34,35 @@ function headline(s: Summary): string {
   return `About ${pct}% of what this wallet shows could be sold today. Roughly ${formatUsd(gap)} of it is not really there: the markets are too thin, or missing.${dead}`;
 }
 
-export default function Scanner() {
+export default function Scanner({ initialAddress = "" }: { initialAddress?: string }) {
   const { wallets, connect } = useWallets();
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(initialAddress);
   const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [error, setError] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const started = useRef(false);
+
+  // A shared link carries the address as ?a=...; check it once on arrival.
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (initialAddress && isSolanaAddress(initialAddress)) void scan(initialAddress);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
+  }, []);
+
+  async function copyLink() {
+    if (!result) return;
+    const url = `${window.location.origin}/?a=${result.address}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copy this link", url);
+    }
+  }
 
   async function scan(addr: string) {
     const a = addr.trim();
@@ -161,7 +183,16 @@ export default function Scanner() {
       {state === "done" && result && s && (
         <section className="mt-6" aria-live="polite">
           <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-            <p className="text-xs uppercase tracking-wide text-white/50">Wallet {short(result.address)}</p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs uppercase tracking-wide text-white/50">Wallet {short(result.address)}</p>
+              <button
+                type="button"
+                onClick={() => void copyLink()}
+                className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white hover:border-white/40"
+              >
+                {copied ? "Link copied" : "Copy link to this check"}
+              </button>
+            </div>
             <div className="mt-3 grid grid-cols-2 gap-4">
               <div>
                 <p className="text-sm text-white/60">Paper value</p>
@@ -205,8 +236,9 @@ export default function Scanner() {
             <summary className="cursor-pointer">How is &quot;sellable&quot; worked out?</summary>
             <p className="mt-2">
               For each token we take its total pool liquidity and estimate how far the price would fall if this wallet sold everything at
-              once (a constant-product model). A token that traded less in 24 hours than the wallet holds is marked thin whatever its pool
-              size. It is an estimate, not a quote: real routes can do better or worse.
+              once. The model is tuned against live swap quotes to err on the cautious side. A token that traded less in 24 hours than the
+              wallet holds is marked thin whatever its pool size. It is an estimate, not a quote: open a token and use &quot;Check a live
+              quote&quot; to compare.
             </p>
           </details>
 

@@ -1,6 +1,10 @@
 import Scanner from "@/components/Scanner";
 
-export default function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ a?: string | string[] }> }) {
+  // A shared link carries the wallet address as ?a=...
+  const { a } = await searchParams;
+  const initialAddress = typeof a === "string" ? a.trim() : "";
+
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 py-10 sm:py-16">
       <p className="text-sm font-semibold tracking-wide text-emerald-300">Sellable</p>
@@ -10,7 +14,7 @@ export default function Home() {
         what it shows on paper next to what the market could really pay.
       </p>
       <div className="mt-8">
-        <Scanner />
+        <Scanner initialAddress={initialAddress} />
       </div>
       <footer className="mt-auto pt-12 text-xs text-white/40">
         Read-only. Sellable never asks for a signature and never holds funds. Early build for the Long Tail hackathon.

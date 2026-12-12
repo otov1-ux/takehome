@@ -28,6 +28,8 @@ export interface HoldingInput {
   permanentDelegate?: boolean;
   /** Token-2022: every transfer runs a program chosen by the issuer. */
   transferHook?: boolean;
+  /** Coingecko's token info says people can buy this token but can't sell it. */
+  honeypot?: boolean;
 }
 
 export interface Holding extends HoldingInput {
@@ -76,6 +78,10 @@ export function estimateSellable(paperUsd: number, liquidityUsd: number | null):
 export function formatUsd(n: number): string {
   if (n === 0) return "$0";
   const abs = Math.abs(n);
+  // From a million up, a short form ("$1.25M", "$3.4B"): a token with a made-up price can put any
+  // number here, and the full figure does not fit on a phone.
+  if (abs >= 1e15) return "$999T+";
+  if (abs >= 1e6) return n.toLocaleString("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 2 });
   // Whole dollars from $100 up: these are estimates, and cents there would be false precision.
   const digits = abs >= 100 ? 0 : abs >= 0.01 ? 2 : 4;
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: Math.min(digits, 2) });
@@ -85,6 +91,7 @@ export function formatUsd(n: number): string {
 export function formatPrice(n: number): string {
   if (!Number.isFinite(n) || n < 0) return "none";
   if (n === 0) return "$0";
+  if (n >= 1e6) return formatUsd(n);
   if (n >= 1) return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
   return `$${n.toLocaleString("en-US", { maximumSignificantDigits: 4 })}`;
 }
@@ -142,6 +149,13 @@ export function assess(h: HoldingInput): Holding {
     verdict = "blocked";
     primary = "This token is frozen in this wallet. It can't be sent or sold unless its issuer unfreezes it.";
     advice = "There is nothing to do from your side. Don't pay anyone who offers to unfreeze it.";
+  } else if (h.honeypot) {
+    verdict = "blocked";
+    primary = "Coingecko flags this token as a honeypot: people can buy it but can't sell it.";
+    advice = 'Count it as $0. Be wary of any site or message that offers to sell or "unlock" it for you: that is a common scam.';
+  } else if (fee >= 0.999) {
+    verdict = "blocked";
+    primary = "This token takes the whole of every transfer as its fee, so a sale would pay nothing.";
   } else if (!hasPrice) {
     verdict = "none";
     primary =
@@ -156,23 +170,28 @@ export function assess(h: HoldingInput): Holding {
         "It shows a price, but its trading pools hold almost nothing, so you likely can't sell it. Tokens like this sometimes arrive in wallets unasked.";
       advice = 'Count it as $0. Be wary of any site or message that offers to swap or "claim" it: that is a common scam.';
     } else {
-      // The verdict describes the market. A transfer fee or a frozen part is spelled out on its own
-      // line and is already taken off the sellable figure; only a punishing fee changes the verdict.
+      // The verdict describes the market. A transfer fee or a frozen part is already taken off the
+      // sellable figure and is spelled out in words; a fifth or more lost to either is never "easy".
       const marketKeep = sellableUsd / offered;
-      verdict = marketKeep >= 0.98 ? "easy" : marketKeep >= 0.8 ? "thin" : "hard";
-      if (fee >= 0.2) verdict = "hard";
-      if (marketKeep >= 0.98) {
-        primary = "Deep market: you could sell all of it at close to this price.";
+      const deep = marketKeep >= 0.98;
+      const heavyFee = fee >= 0.2;
+      verdict = deep ? "easy" : marketKeep >= 0.8 ? "thin" : "hard";
+      if (heavyFee || frozen >= 0.2) verdict = "hard";
+      if (deep) {
+        // The first sentence must not promise more than the frozen part and the fee allow.
+        primary = heavyFee
+          ? `Its market is deep, but the token itself takes ${formatShare(fee)} of every transfer, including your sale.`
+          : `Deep market: ${frozen > 0 ? "the part that isn't frozen would sell" : "you could sell all of it"} at close to this price${fee > 0 ? ", less the token's own fee" : ""}.`;
       } else {
         const lossPct = Math.round((1 - marketKeep) * 100);
-        primary = `Its trading pools hold only about ${formatUsd(h.liquidityUsd ?? 0)} of it. Selling all of yours at once would push the price down: you could lose roughly ${lossPct}%.`;
+        primary = `Its trading pools hold only about ${formatUsd(h.liquidityUsd ?? 0)} of it. Selling ${frozen > 0 ? "all that isn't frozen" : "all of yours"} at once would push the price down: you could lose roughly ${lossPct}%${fee > 0 ? ", before the token's own fee" : ""}.`;
         const piece = pieceForFivePercent(h.liquidityUsd ?? 0);
         if (piece >= 1 && piece < offered) {
           advice = `Smaller sales lose less: about ${formatUsd(piece)} at a time would keep the loss near 5%, if buyers come back between sales.`;
         }
       }
       if (frozen > 0) extras.push(`${formatShare(frozen)} of this balance is frozen in this wallet and can't be sold.`);
-      if (fee > 0) extras.push(`This token takes ${formatShare(fee)} of every transfer, including your sale.`);
+      if (fee > 0 && !(deep && heavyFee)) extras.push(`This token takes ${formatShare(fee)} of every transfer, including your sale.`);
       if (h.volume24hUsd !== null) {
         if (verdict === "easy" && paperUsd >= 1 && h.volume24hUsd < paperUsd) {
           // The pools look deep enough, but nobody is trading: treat the market as thin.

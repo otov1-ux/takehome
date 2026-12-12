@@ -32,7 +32,7 @@ Prices, pool reserves and 24-hour volume in these screenshots: [Data by Coingeck
 - Paste any Solana address and get paper value next to estimated sellable value, with a verdict and plain reasons for each token.
 - The address box is forgiving: paste a Solscan or Solana Explorer link and the address is picked out of it. An Ethereum address, a .sol name or a transaction ID gets a plain explanation instead of a generic error.
 - Tokens the chain itself stops from being sold (frozen account, paused or non-transferable Token-2022 token) are marked Can't sell and count as $0. Transfer fees are taken off. Other issuer powers (freeze, mint, permanent delegate, transfer hook, pause) are listed as warnings.
-- Open a token to see who holds it (number of holders, share held by the ten largest) and whether Coingecko flags it as a honeypot.
+- Open a token to see who holds it (number of holders, share held by the ten largest). If Coingecko flags it as a honeypot, the row is marked Flagged and says to treat its estimate as $0. With a paid Coingecko key the five largest holdings are checked for that flag during the wallet check itself, and a flagged token counts as $0 in the totals. That second path is tested against a stand-in for Coingecko; it has not run with a real paid key.
 - "If you sold this much of it at once": 25%, 50% or All, and a live quote on request to check the estimate against.
 - One tap checks the largest holdings against live Jupiter quotes and puts their total next to the estimate for the same holdings.
 - Shareable links: `/?a=<address>` opens straight to that wallet's result.
@@ -49,7 +49,7 @@ Coingecko onchain data is behind every number on the results screen except the b
 | | `volume_usd.h24` | Marks a token Thin market when it traded less in 24 hours than the wallet holds |
 | | `name`, `symbol`, `image_url` | Token name and icon |
 | `GET /onchain/networks/solana/tokens/{address}/info`, when a token is opened | `holders.count`, `holders.distribution_percentage.top_10` | "N wallets hold it" and "Its 10 biggest holders own N% of it" |
-| | `is_honeypot` | A warning on the token, only when Coingecko says `true` |
+| | `is_honeypot` | Only when Coingecko says `true`: the token is marked Flagged when its row is opened. With a paid key it is asked for the five largest holdings during the wallet check, and a flagged token counts as $0 |
 
 Which host answers depends on the key in `.env.local` (`src/lib/cgconfig.ts`):
 
@@ -103,14 +103,17 @@ With no keys the app still runs, on Coingecko's keyless public API and the publi
 
 ## Tests
 
-`npm test` runs the unit tests (`src/lib/*.test.ts`): the estimate and verdict logic, the on-chain settings parser, the Coingecko tier config, quote parsing and the rate limiter. They include property checks over 5,000 random holdings. Also: `npm run lint`, `npm run typecheck`, `npm run build`.
+`npm test` runs the unit tests (`src/lib/*.test.ts`): the estimate and verdict logic, the on-chain settings parser, the Coingecko tier config, quote parsing, the address box and the rate limiter. They include property checks over 5,000 random holdings. Also: `npm run lint`, `npm run typecheck`, `npm run build`.
+
+`npm run e2e` builds the app and drives it in Chrome against a local stand-in for Solana, Coingecko and Jupiter (`e2e/mock-upstream.mjs`): every verdict, frozen and fee-charging tokens, the honeypot flag, the three key tiers, the live checks, phone widths with very large numbers, and what the screen says when each upstream fails. It needs Chrome on the machine (`E2E_CHROME_PATH`, or `E2E_CHROME_CHANNEL=chrome`) and downloads nothing. Ten more spec files written for an earlier version of the screens are parked in `e2e/pending/` until they are brought up to date.
 
 ## Stack and credits
 
 Next.js (App Router), TypeScript, Tailwind CSS, `@wallet-standard/app`. Started from `create-next-app`; everything under `src/` is written for this project. Built with an AI coding agent.
 
 - Prices, pooled reserves, 24-hour volume and holder data: [Data by Coingecko API](https://www.coingecko.com/en/api/) (in keyless mode, on-chain data provided by [GeckoTerminal](https://www.geckoterminal.com)).
-- Balances and token settings: Solana mainnet over JSON-RPC (`api.mainnet-beta.solana.com` and PublicNode as public fallbacks).
+- Balances and token settings: Solana mainnet over JSON-RPC. Without `SOLANA_RPC_URL` the public `api.mainnet-beta.solana.com` carries the wallet read; PublicNode is a second endpoint for the calls it accepts without a token.
 - Live quotes: Jupiter Swap API.
+- Tests: Node's built-in test runner, Playwright and axe-core.
 
 MIT license.

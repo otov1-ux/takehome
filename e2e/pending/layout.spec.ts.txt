@@ -1,0 +1,298 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import {
+  addressInput,
+  allRows,
+  check,
+  checkButton,
+  errorAlert,
+  expect,
+  failedRequest,
+  hasHorizontalScroll,
+  loading,
+  overflowingElements,
+  results,
+  row,
+  rowToggle,
+  scan,
+  summaryCard,
+  test,
+} from "./fixtures";
+import { W } from "./scenarios.mjs";
+import { injectWallets } from "./wallets";
+
+const WIDTHS = [320, 390, 768, 1280];
+/** Screenshots of the main states are saved here at 390 and 1280 px. Override with E2E_SCREENSHOT_DIR. */
+const SHOT_DIR = process.env.E2E_SCREENSHOT_DIR ?? path.join(__dirname, ".results", "screenshots");
+const SHOT_WIDTHS = [390, 1280];
+
+async function shot(page: Page, name: string, width: number) {
+  if (!SHOT_WIDTHS.includes(width)) return;
+  fs.mkdirSync(SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(SHOT_DIR, `${name}-${width}.png`), fullPage: true });
+}
+
+/**
+ * Elements whose own text does not fit their box: either cut off by `overflow: hidden` without an ellipsis,
+ * or spilling out sideways over whatever is next to them. Text cut short on purpose with an ellipsis is not listed.
+ */
+async function textThatDoesNotFit(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
+      const ownText = Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
+      if (!ownText) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === "inline" || cs.display === "contents") continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue; // visually hidden
+      if (cs.textOverflow === "ellipsis") continue;
+      const sideways = el.scrollWidth > el.clientWidth + 1;
+      const cutOffBelow = cs.overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1;
+      if (sideways || cutOffBelow) {
+        out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 40)}" needs ${el.scrollWidth}x${el.scrollHeight}, has ${el.clientWidth}x${el.clientHeight}`);
+      }
+    }
+    return out;
+  });
+}
+
+/** Text cut short with an ellipsis right now. */
+async function ellipsised(scope: Locator): Promise<string[]> {
+  return scope.evaluate((root) =>
+    Array.from(root.querySelectorAll<HTMLElement>("*"))
+      .filter((el) => getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
+      .map((el) => (el.textContent ?? "").trim()),
+  );
+}
+
+async function expectSoundLayout(page: Page, where: string) {
+  expect(await hasHorizontalScroll(page), `${where}: page scrolls sideways`).toBe(false);
+  expect(await overflowingElements(page), `${where}: elements outside the viewport`).toEqual([]);
+  expect(await textThatDoesNotFit(page), `${where}: text that does not fit its box`).toEqual([]);
+}
+
+const height = async (l: Locator) => Math.round(((await l.boundingBox())?.height ?? 0) * 10) / 10;
+
+test.describe("layout at 320, 390, 768 and 1280 px", () => {
+  for (const width of WIDTHS) {
+    test(`${width}px: idle, error and loading states fit`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      await expect(checkButton(page)).toBeVisible();
+      await expectSoundLayout(page, "idle");
+      await shot(page, "01-idle", width);
+
+      await check(page, "this is not an address");
+      await expect(errorAlert(page)).toBeVisible();
+      await expectSoundLayout(page, "error");
+      await shot(page, "02-error", width);
+
+      await check(page, W.slowRpc);
+      await expect(loading(page)).toBeVisible();
+      await expectSoundLayout(page, "loading");
+      await shot(page, "03-loading", width);
+      await expect(summaryCard(page)).toBeVisible();
+    });
+
+    test(`${width}px: results, an open row with a live quote, and the no-price group fit`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.layout);
+      await expect(allRows(page)).toHaveCount(8);
+      await expectSoundLayout(page, "results");
+      await shot(page, "04-results", width);
+
+      const thin = row(page, "THIN");
+      await rowToggle(thin).click();
+      await thin.getByRole("button", { name: "Check a live quote" }).click();
+      await expect(thin.getByText("via Jupiter, right now")).toBeVisible();
+      await expectSoundLayout(page, "open row with quote");
+      await shot(page, "05-row-open-quote", width);
+
+      const fake = row(page, "FAKE");
+      await rowToggle(fake).click();
+      await fake.getByRole("button", { name: "Check a live quote" }).click();
+      await expect(fake.getByText("No route found")).toBeVisible();
+      await expectSoundLayout(page, "open fake-price row, no route");
+      await shot(page, "06-row-open-no-route", width);
+
+      const hard = row(page, "HARD"); // the row with the most reasons
+      await rowToggle(hard).click();
+      await hard.getByRole("button", { name: "25%" }).click();
+      await expectSoundLayout(page, "open row with three reasons");
+
+      await results(page).locator("details").filter({ hasText: "no price and no market" }).locator("summary").click();
+      await rowToggle(row(page, "NOPE")).click();
+      await results(page).locator("details").filter({ hasText: "worked out" }).locator("summary").click();
+      await expectSoundLayout(page, "no-price group and method note open");
+      await shot(page, "07-no-price-group-open", width);
+    });
+
+    test(`${width}px: empty wallet, upstream error and a wallet button fit`, async ({ page, consoleAllow }) => {
+      consoleAllow.push(failedRequest(502));
+      await page.setViewportSize({ width, height: 844 });
+      await injectWallets(page, [
+        { name: "Phantasm", accounts: [{ address: W.walletA }] },
+        { name: "Solflair", accounts: [{ address: W.walletB }] },
+      ]);
+      await scan(page, W.empty);
+      await expectSoundLayout(page, "empty wallet with two wallet buttons");
+      await shot(page, "08-empty-wallet-and-connect-buttons", width);
+
+      await check(page, W.rpcError);
+      await expect(errorAlert(page)).toHaveText("Could not read this wallet from Solana right now.");
+      await expectSoundLayout(page, "upstream error");
+      await shot(page, "09-upstream-error", width);
+    });
+
+    test(`${width}px: the 404 page fits`, async ({ page, consoleAllow }) => {
+      consoleAllow.push(failedRequest(404));
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/no-such-page");
+      await expect(page.getByText("This page could not be found.")).toBeVisible();
+      expect(await hasHorizontalScroll(page)).toBe(false);
+      await shot(page, "10-not-found", width);
+    });
+
+    test(`${width}px: the form and the rows are at least 40 px tall`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.layout);
+      expect(await height(addressInput(page)), "address field").toBeGreaterThanOrEqual(40);
+      expect(await height(checkButton(page)), "Check wallet").toBeGreaterThanOrEqual(40);
+      for (const toggle of await allRows(page).locator("> button[aria-expanded]").all()) {
+        if (await toggle.isVisible()) expect(await height(toggle), "token row").toBeGreaterThanOrEqual(40);
+      }
+      const noPrice = results(page).locator("details").filter({ hasText: "no price and no market" }).locator("summary");
+      expect(await height(noPrice), "no-price group toggle").toBeGreaterThanOrEqual(40);
+    });
+
+    // BUG (SHOULD-FIX): the buttons a first-time visitor is most likely to tap are 34 px tall (py-1.5 text-sm):
+    // "Connect <wallet>" and both examples. The controls inside an open row are smaller still: 25%/50%/All and
+    // "Check a live quote" are 30 px, "Copy link to this check" is 26 px, and the "How is sellable worked out?"
+    // toggle is a 16 px line of text. Fine with a mouse, fiddly with a thumb.
+    // Suggested fix: `min-h-10` (40 px) on the example, Connect, size, quote and copy buttons; `py-2` on the summary.
+    test(`${width}px: Connect, example, size, quote and copy buttons are at least 40 px tall`, async ({ page }) => {
+      test.fail();
+      await page.setViewportSize({ width, height: 844 });
+      await injectWallets(page, [{ name: "Phantasm", accounts: [{ address: W.walletA }] }]);
+      await scan(page, W.layout);
+      const thin = row(page, "THIN");
+      await rowToggle(thin).click();
+      const measured: Record<string, number> = {
+        "Connect Phantasm": await height(page.getByRole("button", { name: "Connect Phantasm" })),
+        "Example: active trader": await height(page.getByRole("button", { name: "Example: active trader" })),
+        "Example: a token with a fake price": await height(page.getByRole("button", { name: "Example: a token with a fake price" })),
+        "Copy link to this check": await height(page.getByRole("button", { name: "Copy link to this check" })),
+        "25%": await height(thin.getByRole("button", { name: "25%" })),
+        "50%": await height(thin.getByRole("button", { name: "50%" })),
+        All: await height(thin.getByRole("button", { name: "All" })),
+        "Check a live quote": await height(thin.getByRole("button", { name: "Check a live quote" })),
+        'How is "sellable" worked out?': await height(results(page).locator("details").filter({ hasText: "worked out" }).locator("summary")),
+      };
+      test.info().annotations.push({ type: "control heights (px)", description: JSON.stringify(measured) });
+      const tooSmall = Object.entries(measured).filter(([, h]) => h < 40);
+      expect(tooSmall).toEqual([]);
+    });
+
+    test(`${width}px: every button and field is at least 24 px tall (the WCAG 2.2 minimum)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await injectWallets(page, [{ name: "Phantasm", accounts: [{ address: W.walletA }] }]);
+      await scan(page, W.layout);
+      await rowToggle(row(page, "THIN")).click();
+      const small: string[] = [];
+      for (const control of await page.locator("button:visible, input:visible, a:visible").all()) {
+        const box = await control.boundingBox();
+        if (box && box.height < 24) small.push(`${(await control.innerText()).slice(0, 30)}: ${box.height}`);
+      }
+      // The credit link is inline text, which the criterion exempts.
+      expect(small.filter((s) => !s.startsWith("Data by Coingecko API"))).toEqual([]);
+    });
+  }
+
+  test("screenshots for the report: hostile names, large values, keyboard focus, phone at 320 px", async ({ page, consoleAllow }) => {
+    consoleAllow.push(/Failed to load resource/);
+    for (const width of SHOT_WIDTHS) {
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.hostileText);
+      await shot(page, "11-hostile-names", width);
+      await scan(page, W.bigFake);
+      await shot(page, "12-large-fake-priced-value", width);
+      await scan(page, W.hostileNum);
+      await rowToggle(row(page, "WBTC")).click();
+      await shot(page, "13-extreme-numbers-and-price-format", width);
+      await scan(page, W.layout);
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await shot(page, "14-keyboard-focus-ring", width);
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
+    await scan(page, W.layout);
+    await page.screenshot({ path: path.join(SHOT_DIR, "15-results-320.png"), fullPage: true });
+    await scan(page, W.whale);
+    await page.screenshot({ path: path.join(SHOT_DIR, "16-twelve-million-wallet-320.png"), fullPage: true });
+  });
+
+  test("ordinary token names are shown in full from 390 px up; symbols are never cut", async ({ page }) => {
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.layout);
+      const cut = await ellipsised(results(page));
+      const symbols = ["EASY", "THIN", "HARD", "QUIET", "FAKE", "SOL"];
+      expect(cut.filter((t) => symbols.includes(t)), `${width}px: symbols cut short`).toEqual([]);
+      if (width >= 390) expect(cut, `${width}px: text cut short`).toEqual([]);
+    }
+  });
+
+  test("the verdict of each row is readable without opening it", async ({ page }) => {
+    for (const width of [768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.layout);
+      await expect(rowToggle(row(page, "HARD")).getByText("Hard to sell").last()).toBeVisible();
+      await expect(rowToggle(row(page, "THIN")).getByText("Thin market").last()).toBeVisible();
+    }
+  });
+
+  // BUG (SHOULD-FIX): below 420 px the verdict, which is the product's whole answer, is shown in the list only
+  // as an 8 px coloured dot (Row.tsx:46-47, 55-57). "Thin market" (amber) and "Hard to sell" (orange) are nearly the
+  // same colour; red-green colour-blind users cannot tell "Easy to sell" from "No market"; there is no legend.
+  // Every current phone is narrower than 420 px in portrait except the largest (iPhone Pro Max is 430-440).
+  // Suggested fix: keep the text badge at every width (it fits under the amounts, or as a second line under the
+  // name), or at least show a short word next to the dot.
+  for (const width of [320, 390]) {
+    test(`${width}px: the verdict of each row is readable as text without opening it`, async ({ page }) => {
+      test.fail();
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.layout);
+      const visibleLabel = rowToggle(row(page, "HARD")).getByText("Hard to sell").filter({ visible: true });
+      // The screen-reader-only copy does not count: it is 1 px by 1 px.
+      const boxes = await visibleLabel.evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 2 && r.height > 2).length);
+      expect(boxes).toBeGreaterThan(0);
+    });
+  }
+
+  // BUG (NOTE): at 320 px the label "Sellable now (est.)" wraps onto two lines while "Paper value" does not, so
+  // the two headline numbers no longer sit on one line. Suggested fix: `whitespace-nowrap` plus a shorter label
+  // ("Sellable (est.)"), or stack the two blocks below 360 px.
+  test("320px: the two headline numbers sit on one line", async ({ page }) => {
+    test.fail();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await scan(page, W.layout);
+    const tops = await summaryCard(page)
+      .locator("p.tabular-nums")
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(tops[0]).toBe(tops[1]);
+  });
+
+  test("390px and up: the two headline numbers sit on one line", async ({ page }) => {
+    for (const width of [390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.layout);
+      const tops = await summaryCard(page)
+        .locator("p.tabular-nums")
+        .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      expect(tops[0], `${width}px`).toBe(tops[1]);
+    }
+  });
+});

@@ -1,0 +1,193 @@
+import type { Page } from "@playwright/test";
+import { addressInput, check, checkButton, errorAlert, expect, failedRequest, loading, results, summaryCard, test } from "./fixtures";
+import { EXAMPLE_FAKE, EXAMPLE_TRADER, W } from "./scenarios.mjs";
+import { injectWallets } from "./wallets";
+
+function scanRequests(page: Page): string[] {
+  const urls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/scan")) urls.push(r.url());
+  });
+  return urls;
+}
+
+test.describe("loading state", () => {
+  test("a slow Solana RPC: skeleton, status text and a disabled button until the result arrives", async ({ page }) => {
+    await page.goto("/");
+    await check(page, W.slowRpc); // the mock holds each RPC answer for 1.5 s
+
+    await expect(checkButton(page)).toBeDisabled();
+    await expect(checkButton(page)).toHaveText("Checking…");
+    const status = loading(page);
+    await expect(status).toBeVisible();
+    await expect(status).toContainText("Reading the wallet and pricing its tokens…");
+    await expect(status.locator("> div")).toHaveCount(3); // three skeleton blocks
+    for (const block of await status.locator("> div").all()) await expect(block).toBeVisible();
+    await expect(results(page)).toHaveCount(0);
+    await expect(errorAlert(page)).toHaveCount(0);
+
+    // 2 SOL at $150 + 5 RPCT at $1
+    await expect(summaryCard(page)).toContainText("$305.00");
+    await expect(status).toHaveCount(0);
+    await expect(checkButton(page)).toBeEnabled();
+    await expect(checkButton(page)).toHaveText("Check wallet");
+  });
+
+  test("slow price data: the same loading state", async ({ page }) => {
+    await page.goto("/");
+    await check(page, W.slowCg); // the mock holds the CoinGecko answer for 1.5 s
+    await expect(loading(page)).toBeVisible();
+    await expect(checkButton(page)).toBeDisabled();
+    await expect(summaryCard(page)).toContainText("$305.00");
+    await expect(loading(page)).toHaveCount(0);
+  });
+
+  test("a new check hides the previous result and error while it runs", async ({ page }) => {
+    await page.goto("/");
+    await check(page, W.solOnly);
+    await expect(summaryCard(page)).toContainText("Wallet So1o…So1o");
+
+    await check(page, W.slowRpc);
+    await expect(loading(page)).toBeVisible();
+    await expect(results(page)).toHaveCount(0);
+    await expect(summaryCard(page)).toContainText("Wallet S1ow…S1ow");
+
+    await check(page, "not an address");
+    await expect(errorAlert(page)).toBeVisible();
+    // Another slow wallet on purpose: a repeat check of the first one would be answered from the browser's
+    // cache within milliseconds (see "checking again" below), too fast to observe the loading state.
+    await check(page, W.slowOk);
+    await expect(loading(page)).toBeVisible();
+    await expect(errorAlert(page)).toHaveCount(0);
+    await expect(summaryCard(page)).toContainText("Wallet S1ow…Done");
+  });
+});
+
+test.describe("checking again", () => {
+  // BUG (SHOULD-FIX): pressing "Check wallet" again for the same address does not read the wallet again.
+  // /api/scan answers with `Cache-Control: public, s-maxage=60, stale-while-revalidate=300` (route.ts:74).
+  // Served by `next start`, the browser itself honours stale-while-revalidate: for five minutes every repeat
+  // check is answered from its cache at once, with the previous answer and its old "read at" time, while the
+  // fresh answer is fetched in the background and only shown on the check after that. On Vercel the CDN strips
+  // the directive from what the browser gets but does the same one level up: the same answer for 60 s, then a
+  // stale one while it refreshes. Someone who sells a token and checks again sees the old numbers.
+  // Suggested fix: `Cache-Control: private, no-store` on the response (the 60 s in-memory price cache already
+  // protects CoinGecko), or keep a short CDN cache only: `CDN-Cache-Control: s-maxage=15` with `Cache-Control: no-store`.
+  test("checking the same wallet a second time reads it again", async ({ page }) => {
+    test.fail();
+    await page.goto("/");
+    const firstAnswer = page.waitForResponse((r) => r.url().includes("/api/scan"));
+    await check(page, W.solOnly);
+    const first = await (await firstAnswer).json();
+    await expect(summaryCard(page)).toBeVisible();
+
+    await page.waitForTimeout(1500);
+    const secondAnswer = page.waitForResponse((r) => r.url().includes("/api/scan"));
+    await check(page, W.solOnly);
+    const second = await (await secondAnswer).json();
+    await expect(summaryCard(page)).toBeVisible();
+    expect(new Date(second.asOf).getTime()).toBeGreaterThan(new Date(first.asOf).getTime());
+  });
+});
+
+test.describe("double submit", () => {
+  test("a double click on the button sends one request", async ({ page }) => {
+    const scans = scanRequests(page);
+    await page.goto("/");
+    await addressInput(page).fill(W.slowRpc);
+    await checkButton(page).dblclick();
+    await expect(summaryCard(page)).toBeVisible();
+    expect(scans).toHaveLength(1);
+  });
+
+  test("pressing Enter twice sends one request", async ({ page }) => {
+    const scans = scanRequests(page);
+    await page.goto("/");
+    await addressInput(page).fill(W.slowRpc);
+    await addressInput(page).press("Enter");
+    await addressInput(page).press("Enter");
+    await expect(loading(page)).toBeVisible();
+    await addressInput(page).press("Enter");
+    await expect(summaryCard(page)).toBeVisible();
+    expect(scans).toHaveLength(1);
+  });
+
+  test("the button cannot be clicked again while a check runs", async ({ page }) => {
+    const scans = scanRequests(page);
+    await page.goto("/");
+    await check(page, W.slowRpc);
+    await expect(checkButton(page)).toBeDisabled();
+    await checkButton(page).click({ force: true });
+    await expect(summaryCard(page)).toBeVisible();
+    expect(scans).toHaveLength(1);
+  });
+});
+
+test.describe("a second check started while the first is still running", () => {
+  test("slow second check after a fast first one: the second one is shown", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Example: a token with a fake price" }).click();
+    await page.getByRole("button", { name: "Example: active trader" }).click(); // the mock answers this one after 2.5 s
+    await expect(summaryCard(page)).toContainText("Wallet Hw7y…tkhr");
+    await expect(addressInput(page)).toHaveValue(EXAMPLE_TRADER);
+    // 3 SOL ($450) + THIN ($2,800) + EASY ($2,000) = $5,250 on paper; 449.99 + 2601.35 + 1999.40 = $5,051 sellable
+    await expect(summaryCard(page)).toContainText("$5,250");
+    await expect(summaryCard(page)).toContainText("$5,051");
+    await expect(summaryCard(page)).toContainText("About 96% of what this wallet shows could be sold today. Roughly $199.25 of it is not really there");
+  });
+
+  // BUG (SHOULD-FIX): a stale result overwrites a newer one. The example and "Connect" buttons stay enabled while
+  // a check runs, and scan() applies whatever answer arrives last (Scanner.tsx:67-87). Click "Example: active
+  // trader", then "Example: a token with a fake price" before the first answer is back: the fake-price result
+  // shows, then the slower trader answer replaces it, while the address field still holds the fake-price wallet.
+  // The screen now shows one wallet's numbers under another wallet's address.
+  // Suggested fix: keep a counter in a ref (`const run = ++latest.current`) and drop any answer or error whose
+  // `run !== latest.current`; or disable the example and Connect buttons while state === "loading".
+  test("fast second check after a slow first one: the second one stays on screen", async ({ page }) => {
+    test.fail();
+    await page.goto("/");
+    const slowAnswer = page.waitForResponse((r) => r.url().includes(`address=${EXAMPLE_TRADER}`));
+    await page.getByRole("button", { name: "Example: active trader" }).click(); // answers after 2.5 s
+    await expect(loading(page)).toBeVisible();
+    await page.getByRole("button", { name: "Example: a token with a fake price" }).click(); // answers at once
+
+    // The second check's result arrives first. 0.01 SOL ($1.50) + FAKE ($31,501.87)
+    await expect(summaryCard(page)).toContainText("Wallet 31ww…RVvX");
+    await expect(summaryCard(page)).toContainText("$31,503");
+    await expect(addressInput(page)).toHaveValue(EXAMPLE_FAKE);
+
+    // Then the first check's answer comes in. It is stale and must be dropped.
+    await slowAnswer;
+    await page.waitForTimeout(400);
+    await expect(addressInput(page)).toHaveValue(EXAMPLE_FAKE);
+    expect(await summaryCard(page).textContent()).toContain("Wallet 31ww…RVvX");
+  });
+
+  // BUG (same cause): a stale failure wipes a newer, good result off the screen.
+  test("a slow failure does not replace a newer, successful check", async ({ page, consoleAllow }) => {
+    test.fail();
+    consoleAllow.push(failedRequest(502));
+    await injectWallets(page, [{ name: "SlowFail", accounts: [{ address: W.slowFail }] }]);
+    await page.goto("/");
+    const slowAnswer = page.waitForResponse((r) => r.url().includes(`address=${W.slowFail}`));
+    await page.getByRole("button", { name: "Connect SlowFail" }).click(); // fails after 2.5 s
+    await expect(loading(page)).toBeVisible();
+    await page.getByRole("button", { name: "Example: a token with a fake price" }).click();
+    await expect(summaryCard(page)).toContainText("Wallet 31ww…RVvX");
+
+    await slowAnswer;
+    await page.waitForTimeout(400);
+    expect(await errorAlert(page).count()).toBe(0);
+    expect(await summaryCard(page).count()).toBe(1);
+  });
+
+  test("a second check via the form is impossible while one runs (the button is disabled)", async ({ page }) => {
+    const scans = scanRequests(page);
+    await page.goto("/");
+    await check(page, W.slowRpc);
+    await addressInput(page).fill(W.solOnly);
+    await addressInput(page).press("Enter");
+    await expect(summaryCard(page)).toContainText("Wallet S1ow…S1ow");
+    expect(scans).toHaveLength(1);
+  });
+});

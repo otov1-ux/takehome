@@ -1,0 +1,92 @@
+import { check, errorAlert, expect, failedRequest, row, rowToggle, scan, summaryCard, test } from "./fixtures";
+import { USDC, W } from "./scenarios.mjs";
+
+// The limiter counts per client IP: the first value of x-forwarded-for. Every other spec gets an IP of its own;
+// here one IP is used on purpose until it is refused.
+
+const TOO_MANY_CHECKS = "Too many checks from this connection. Try again in a minute.";
+const TOO_MANY_QUOTES = "Too many quote checks from this connection. Try again in a minute.";
+
+test.describe("rate limit", () => {
+  test("wallet checks: 20 a minute per IP, the 21st gets a clear message on screen, another IP is unaffected", async ({ page, request, ip, consoleAllow }) => {
+    consoleAllow.push(failedRequest(429));
+    for (let i = 1; i <= 20; i++) {
+      const res = await request.get(`/api/scan?address=${W.rate}`);
+      expect(res.status(), `check ${i} of 20`).toBe(200);
+    }
+
+    // The 21st, from the page (the page sends the same x-forwarded-for).
+    await page.goto("/");
+    await check(page, W.rate);
+    await expect(errorAlert(page)).toHaveText(TOO_MANY_CHECKS);
+    await expect(page.getByRole("button", { name: "Check wallet" })).toBeEnabled();
+
+    // And the 22nd, straight at the API.
+    const refused = await request.get(`/api/scan?address=${W.rate}`);
+    expect(refused.status()).toBe(429);
+    expect(refused.headers()["content-type"]).toContain("application/json");
+    expect(await refused.json()).toEqual({ error: TOO_MANY_CHECKS });
+
+    // Another client is not affected.
+    const otherIp = ip.replace(/^10\./, "11.");
+    const other = await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": otherIp } });
+    expect(other.status()).toBe(200);
+
+    // Only the first address in x-forwarded-for counts: same client behind a different proxy is still refused,
+    // a different client behind the same proxy is not.
+    expect((await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": `${ip}, 203.0.113.7` } })).status()).toBe(429);
+    expect((await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": `203.0.113.8, ${ip}` } })).status()).toBe(200);
+  });
+
+  test("requests refused for a bad address count towards the limit too", async ({ request }) => {
+    for (let i = 1; i <= 20; i++) expect((await request.get("/api/scan?address=nope")).status(), `request ${i}`).toBe(400);
+    const res = await request.get("/api/scan?address=nope");
+    expect(res.status()).toBe(429);
+    expect(await res.json()).toEqual({ error: TOO_MANY_CHECKS });
+  });
+
+  test("live quotes: 30 a minute per IP, the 31st gets a clear message on screen; wallet checks are counted separately", async ({ page, request, ip, consoleAllow }) => {
+    consoleAllow.push(failedRequest(429));
+    // Get the results on screen first (one wallet check), then use up the quote allowance.
+    await scan(page, W.quotes);
+    for (let i = 1; i <= 30; i++) {
+      const res = await request.get(`/api/quote?mint=${USDC}&amount=${i}`);
+      expect(res.status(), `quote ${i} of 30`).toBe(200);
+    }
+    const r = row(page, "QOK");
+    await rowToggle(r).click();
+    await r.getByRole("button", { name: "Check a live quote" }).click();
+    await expect(r.locator("[aria-live='polite'] > span")).toHaveText(TOO_MANY_QUOTES);
+
+    const refused = await request.get(`/api/quote?mint=${USDC}&amount=5`);
+    expect(refused.status()).toBe(429);
+    expect(await refused.json()).toEqual({ ok: false, reason: TOO_MANY_QUOTES });
+
+    // The wallet-check allowance is untouched, and another client can still quote.
+    expect((await request.get(`/api/scan?address=${W.rate}`)).status()).toBe(200);
+    expect((await request.get(`/api/quote?mint=${USDC}&amount=5`, { headers: { "x-forwarded-for": ip.replace(/^10\./, "11.") } })).status()).toBe(200);
+  });
+
+  test("a refused check does not wipe the form: the next allowed check works", async ({ page, request, ip, consoleAllow }) => {
+    consoleAllow.push(failedRequest(429));
+    for (let i = 1; i <= 20; i++) await request.get("/api/scan?address=nope");
+    await page.goto("/");
+    await check(page, W.rate);
+    await expect(errorAlert(page)).toHaveText(TOO_MANY_CHECKS);
+    // The same person from another connection.
+    await page.context().setExtraHTTPHeaders({ "x-forwarded-for": ip.replace(/^10\./, "12.") });
+    await check(page, W.rate);
+    await expect(summaryCard(page)).toContainText("Wallet Rate…Rate");
+    await expect(errorAlert(page)).toHaveCount(0);
+  });
+
+  // BUG (NOTE): a 429 from our own API carries no Retry-After header, so a client cannot tell when to come back
+  // other than by reading the sentence. Suggested fix: `{ status: 429, headers: { "Retry-After": "60" } }` in both routes.
+  test("a refused request says when to retry (Retry-After)", async ({ request }) => {
+    test.fail();
+    for (let i = 1; i <= 21; i++) await request.get("/api/scan?address=nope");
+    const res = await request.get("/api/scan?address=nope");
+    expect(res.status()).toBe(429);
+    expect(res.headers()["retry-after"]).toBeTruthy();
+  });
+});

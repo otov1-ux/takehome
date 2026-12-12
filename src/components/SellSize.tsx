@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { estimateSellable, formatUsd, type Holding } from "@/lib/sellable";
 import type { QuoteResult } from "@/lib/quote";
 
@@ -10,6 +10,7 @@ const STEPS = [0.25, 0.5, 1];
 export default function SellSize({ h }: { h: Holding }) {
   const [share, setShare] = useState(1);
   const [quote, setQuote] = useState<{ share: number; state: "loading" | "done"; result?: QuoteResult } | null>(null);
+  const asked = useRef(0);
   // Nothing to size up when there is no price, or when the chain itself stops a sale.
   if (h.paperUsd <= 0 || h.verdict === "blocked") return null;
 
@@ -22,6 +23,8 @@ export default function SellSize({ h }: { h: Holding }) {
   const current = quote && quote.share === share ? quote : null;
 
   async function check() {
+    if (current?.state === "loading") return;
+    const id = ++asked.current; // a later request makes this answer irrelevant, however late it arrives
     setQuote({ share, state: "loading" });
     let result: QuoteResult;
     try {
@@ -30,6 +33,7 @@ export default function SellSize({ h }: { h: Holding }) {
     } catch {
       result = { ok: false, reason: "Couldn't get a live quote right now. That says nothing about this token. Try again in a moment." };
     }
+    if (id !== asked.current) return;
     setQuote({ share, state: "done", result });
   }
 
@@ -43,7 +47,7 @@ export default function SellSize({ h }: { h: Holding }) {
             type="button"
             aria-pressed={share === f}
             onClick={() => setShare(f)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${share === f ? "bg-white text-black" : "border border-white/15 text-white hover:border-white/40"}`}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium pointer-coarse:min-h-10 ${share === f ? "bg-white text-black" : "border border-white/15 text-white hover:border-white/40"}`}
           >
             {f === 1 ? "All" : `${f * 100}%`}
           </button>
@@ -61,8 +65,8 @@ export default function SellSize({ h }: { h: Holding }) {
         <button
           type="button"
           onClick={() => void check()}
-          disabled={current?.state === "loading"}
-          className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:border-white/40 disabled:opacity-60"
+          aria-disabled={current?.state === "loading"}
+          className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:border-white/40 aria-disabled:opacity-60 pointer-coarse:min-h-10"
         >
           {current?.state === "loading" ? "Asking…" : "Check a live quote"}
         </button>

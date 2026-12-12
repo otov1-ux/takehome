@@ -1,0 +1,285 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, failedRequest, row, rowToggle, scan, test } from "./fixtures";
+import { M, USDC, W, WSOL } from "./scenarios.mjs";
+
+// Every quote-case token in W.quotes: 1,000,000 tokens at $0.001 = $1,000 on paper, $100,000 of liquidity.
+//   All  1000 / (1 + 1500/100000) = 985.22   lost 14.78
+//   50%   500 / (1 +  750/100000) = 496.28   lost  3.72
+//   25%   250 / (1 +  375/100000) = 249.07   lost  0.93
+// The mock's Jupiter pays 0.00099 USDC per token: $990.00 for all, $495.00 for half, $247.50 for a quarter.
+
+const NO_ROUTE = "No route found: nobody is offering to buy this amount right now.";
+
+async function openRow(page: Page, symbol: string): Promise<Locator> {
+  const r = row(page, symbol);
+  await rowToggle(r).click();
+  await expect(r.getByText("If you sold this much of it at once:")).toBeVisible();
+  return r;
+}
+const quoteButton = (r: Locator) => r.getByRole("button", { name: /^(Check a live quote|Asking…)$/ });
+/** The line beside the button: the live quote or the reason there is none. */
+const quoteLine = (r: Locator) => r.locator("[aria-live='polite'] > span");
+
+test.describe("live quote", () => {
+  test("the estimate at each size, before any quote", async ({ page }) => {
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QOK");
+    const estimate = r.locator("p", { hasText: /^Estimate:/ });
+    await expect(estimate).toHaveText("Estimate: about $985.22 for $1,000 on paper, roughly $14.78 lost to price impact.");
+    await r.getByRole("button", { name: "50%" }).click();
+    await expect(estimate).toHaveText("Estimate: about $496.28 for $500.00 on paper, roughly $3.72 lost to price impact.");
+    await r.getByRole("button", { name: "25%" }).click();
+    await expect(estimate).toHaveText("Estimate: about $249.07 for $250.00 on paper, roughly $0.93 lost to price impact.");
+    await expect(quoteLine(r)).toHaveCount(0);
+  });
+
+  test("success: the quote appears beside the estimate, and Jupiter was asked for exactly this amount", async ({ page, mock }) => {
+    const since = await mock.seq();
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QFIRST"); // no other test quotes this token
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $990.00 via Jupiter, right now");
+    await expect(quoteButton(r)).toBeEnabled();
+    await expect(quoteButton(r)).toHaveText("Check a live quote");
+
+    const calls = await mock.log({ kind: "jup", mint: M.qFirst, since: String(since) });
+    expect(calls).toHaveLength(1);
+    // 1,000,000 tokens with 6 decimals, sold for USDC, no key sent.
+    expect(calls[0]).toMatchObject({ amount: "1000000000000", outputMint: USDC, apiKey: null, status: 200 });
+    // Decimals were read from the mint, once.
+    expect(await mock.log({ kind: "rpc", method: "getTokenSupply", mint: M.qFirst, since: String(since) })).toHaveLength(1);
+  });
+
+  test("switching size after a quote: the old quote goes, a new one can be asked for", async ({ page, mock }) => {
+    const since = await mock.seq();
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QSWI");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $990.00 via Jupiter, right now");
+
+    await r.getByRole("button", { name: "25%" }).click();
+    await expect(quoteLine(r)).toHaveCount(0); // a quote for another size would mislead
+    await expect(quoteButton(r)).toHaveText("Check a live quote");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $247.50 via Jupiter, right now");
+
+    await r.getByRole("button", { name: "50%" }).click();
+    await expect(quoteLine(r)).toHaveCount(0);
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $495.00 via Jupiter, right now");
+
+    // Back to All: the first quote is not brought back without asking.
+    await r.getByRole("button", { name: "All" }).click();
+    await expect(quoteLine(r)).toHaveCount(0);
+
+    const amounts = (await mock.log({ kind: "jup", mint: M.qSwitch, since: String(since) })).map((c) => c.amount);
+    expect(amounts).toEqual(["1000000000000", "250000000000", "500000000000"]);
+  });
+
+  test("the happy-path THIN token: quote next to estimate at all three sizes", async ({ page }) => {
+    await scan(page, W.happy);
+    const r = await openRow(page, "THIN");
+    // The mock pays 0.00132 USDC per THIN: 2,000,000 -> $2,640; 1,000,000 -> $1,320; 500,000 -> $660.
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $2,640 via Jupiter, right now");
+    await r.getByRole("button", { name: "50%" }).click();
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $1,320 via Jupiter, right now");
+    await r.getByRole("button", { name: "25%" }).click();
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $660.00 via Jupiter, right now");
+  });
+
+  test("SOL is quoted as wrapped SOL without reading its decimals", async ({ page, mock }) => {
+    const since = await mock.seq();
+    await scan(page, W.quotes); // 1 SOL
+    const r = await openRow(page, "SOL");
+    await quoteButton(r).click();
+    // The mock pays 97% of the $150 price.
+    await expect(quoteLine(r)).toHaveText("Live quote: $145.50 via Jupiter, right now");
+    // 1 SOL = 1,000,000,000 lamports. (Other specs quote SOL too, in other amounts.)
+    const calls = (await mock.log({ kind: "jup", mint: WSOL, since: String(since) })).filter((c) => c.amount === "1000000000");
+    expect(calls.length).toBeGreaterThanOrEqual(1);
+    expect(calls[0]).toMatchObject({ outputMint: USDC, apiKey: null });
+    expect(await mock.log({ kind: "rpc", method: "getTokenSupply", mint: WSOL, since: String(since) })).toHaveLength(0);
+  });
+
+  test("USDC needs no route: it is worth its own amount and Jupiter is not asked", async ({ page, mock }) => {
+    const since = await mock.seq();
+    await scan(page, W.quotes); // 50 USDC
+    const r = await openRow(page, "USDC");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toContainText("Live quote: $50.00");
+    await r.getByRole("button", { name: "25%" }).click();
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toContainText("Live quote: $12.50");
+    expect(await mock.log({ kind: "jup", mint: USDC, since: String(since) })).toHaveLength(0);
+  });
+
+  for (const [label, symbol] of [
+    ["Jupiter answers 400 with an error body", "QNOR"],
+    ["Jupiter answers 200 with no amount out", "QNR2"],
+    ["Jupiter quotes an amount out of zero", "QZERO"],
+  ] as const) {
+    test(`no route (${label}): says so plainly`, async ({ page }) => {
+      await scan(page, W.quotes);
+      const r = await openRow(page, symbol);
+      await quoteButton(r).click();
+      await expect(quoteLine(r)).toHaveText(NO_ROUTE);
+      await expect(quoteButton(r)).toBeEnabled();
+    });
+  }
+
+  test("the fake-priced token has no route", async ({ page }) => {
+    await scan(page, W.happy);
+    const r = await openRow(page, "FAKE");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText(NO_ROUTE);
+  });
+
+  test("Jupiter is rate-limited (429): asks to try again", async ({ page, consoleAllow }) => {
+    consoleAllow.push(failedRequest(429));
+    await scan(page, W.quotes);
+    const r = await openRow(page, "Q429");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quotes are busy. Try again in a few seconds.");
+    await expect(quoteButton(r)).toBeEnabled();
+  });
+
+  // BUG (SHOULD-FIX): when Jupiter itself fails, the app says "No route found: nobody is offering to buy this
+  // amount right now." Every non-429 failure falls through to that sentence (src/app/api/quote/route.ts:56-66),
+  // and the answer is cached for 30 s and returned with HTTP 200. So an outage, a 401 (for instance if keyless
+  // access is withdrawn) or an unreadable body makes every token in every wallet look unsellable. For an app
+  // whose point is telling real from fake, that is the one message it must not get wrong.
+  // Suggested fix: after the 429 check, `if (!res.ok && res.status !== 400) return reply({ ok: false, reason:
+  // "The quote service had a problem. Try again in a moment." }, 502);` and do the same when res.json() throws.
+  for (const [label, symbol] of [
+    ["HTTP 500", "Q500"],
+    ["HTTP 401", "Q401"],
+    ["a body that is not JSON", "QJSON"],
+  ] as const) {
+    test(`Jupiter fails (${label}): the message does not claim there is no buyer`, async ({ page, consoleAllow }) => {
+      test.fail();
+      consoleAllow.push(failedRequest(502));
+      await scan(page, W.quotes);
+      const r = await openRow(page, symbol);
+      await quoteButton(r).click();
+      await expect(quoteLine(r)).toBeVisible();
+      expect(await quoteLine(r).innerText()).not.toContain("No route found");
+    });
+  }
+
+  test("Jupiter fails (HTTP 500): some message is shown and the button works again", async ({ page }) => {
+    await scan(page, W.quotes);
+    const r = await openRow(page, "Q500");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).not.toHaveText("");
+    await expect(quoteButton(r)).toBeEnabled();
+  });
+
+  test("slow quote: the button says Asking… and is disabled until the answer", async ({ page }) => {
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QSLOW"); // the mock answers after 2 s
+    await quoteButton(r).click();
+    await expect(quoteButton(r)).toHaveText("Asking…");
+    await expect(quoteButton(r)).toBeDisabled();
+    await expect(quoteLine(r)).toHaveCount(0);
+    await expect(quoteLine(r)).toHaveText("Live quote: $990.00 via Jupiter, right now");
+    await expect(quoteButton(r)).toBeEnabled();
+    await expect(quoteButton(r)).toHaveText("Check a live quote");
+  });
+
+  test("a double click on the quote button asks once", async ({ page, mock }) => {
+    const since = await mock.seq();
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QSLOW");
+    await r.getByRole("button", { name: "50%" }).click();
+    await quoteButton(r).dblclick();
+    await expect(quoteLine(r)).toHaveText("Live quote: $495.00 via Jupiter, right now");
+    expect(await mock.log({ kind: "jup", mint: M.qSlow, since: String(since) })).toHaveLength(1);
+  });
+
+  test("Jupiter never answers: gives up after about 9 seconds with a clear message", async ({ page, consoleAllow }) => {
+    consoleAllow.push(failedRequest(504));
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QHANG");
+    const started = Date.now();
+    await quoteButton(r).click();
+    await expect(quoteButton(r)).toHaveText("Asking…");
+    await expect(quoteLine(r)).toHaveText("The quote service didn't answer in time.", { timeout: 15_000 });
+    expect(Date.now() - started).toBeGreaterThan(8_500);
+    await expect(quoteButton(r)).toBeEnabled();
+  });
+
+  test("the token's decimals cannot be read: a clear message", async ({ page, consoleAllow }) => {
+    consoleAllow.push(failedRequest(502));
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QDEC");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Couldn't read this token from Solana right now.");
+  });
+
+  test("an amount below the token's smallest unit: says it is too small", async ({ page }) => {
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QDUST"); // 0.000002 tokens with 6 decimals
+    await r.getByRole("button", { name: "25%" }).click(); // 0.0000005 tokens: half a unit
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("That amount is too small to quote.");
+  });
+
+  test("our own quote API cannot be reached: a clear message", async ({ page, consoleAllow }) => {
+    consoleAllow.push(/Failed to load resource: net::ERR_FAILED/);
+    await scan(page, W.quotes);
+    await page.route("**/api/quote?**", (route) => route.abort("failed"));
+    const r = await openRow(page, "QOK");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Couldn't reach the quote service.");
+    await expect(quoteButton(r)).toBeEnabled();
+  });
+
+  test("a platform error page instead of JSON: a clear message", async ({ page, consoleAllow }) => {
+    consoleAllow.push(failedRequest(504));
+    await scan(page, W.quotes);
+    await page.route("**/api/quote?**", (route) => route.fulfill({ status: 504, contentType: "text/html", body: "<html>FUNCTION_INVOCATION_TIMEOUT</html>" }));
+    const r = await openRow(page, "QOK");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Couldn't reach the quote service.");
+  });
+
+  // BUG (NOTE): a slow quote for one size overwrites a newer quote for another size. check() stores whichever
+  // answer arrives last (SellSize.tsx:20-30). Ask for a quote at All (slow), switch to 25% and ask again (fast):
+  // the 25% quote shows, then disappears when the All answer lands, and the button is back to "Check a live quote".
+  // Suggested fix: ignore an answer whose share is no longer the selected one, or keep quotes per share.
+  test("a slow quote for one size does not wipe a newer quote for another size", async ({ page }) => {
+    test.fail();
+    await scan(page, W.quotes);
+    const r = await openRow(page, "QRACE"); // the mock answers "All" after 2.5 s and smaller sizes at once
+    const slowAnswer = page.waitForResponse((res) => res.url().includes("/api/quote") && res.url().includes("amount=1000000"));
+    await quoteButton(r).click();
+    await expect(quoteButton(r)).toHaveText("Asking…");
+
+    await r.getByRole("button", { name: "25%" }).click();
+    await expect(quoteButton(r)).toHaveText("Check a live quote");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText("Live quote: $247.50 via Jupiter, right now");
+
+    await slowAnswer;
+    await page.waitForTimeout(400);
+    expect(await quoteLine(r).count()).toBe(1);
+    expect(await quoteLine(r).innerText()).toContain("$247.50");
+  });
+
+  test("a quote is remembered for 30 seconds: asking again does not call Jupiter twice", async ({ request, mock }) => {
+    const since = await mock.seq();
+    const url = `/api/quote?mint=${M.qOk}&amount=123456`;
+    const first = await (await request.get(url)).json();
+    const second = await (await request.get(url)).json();
+    // 123,456 tokens at 0.00099 USDC
+    expect(first.ok).toBe(true);
+    expect(first.outUsd).toBeCloseTo(122.2214, 3);
+    expect(first.router).toBe("metis");
+    expect(second).toEqual(first);
+    const calls = (await mock.log({ kind: "jup", mint: M.qOk, since: String(since) })).filter((c) => c.amount === "123456000000");
+    expect(calls).toHaveLength(1);
+  });
+});

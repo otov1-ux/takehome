@@ -39,6 +39,7 @@ function randomHolding(i: number): HoldingInput {
     pausable: rnd() < 0.05,
     permanentDelegate: rnd() < 0.05,
     transferHook: rnd() < 0.05,
+    honeypot: rnd() < 0.02,
   };
 }
 
@@ -55,16 +56,21 @@ test(`assess: ${N} random holdings keep every invariant`, () => {
     assert.ok(h.sellableUsd <= h.paperUsd, `never more than paper ${ctx}`);
     assert.ok(h.keepRatio >= 0 && h.keepRatio <= 1, `ratio ${ctx}`);
     assert.equal(h.verdict === "none" || h.verdict === "blocked", h.sellableUsd === 0, `"none" or "blocked" exactly when nothing can be sold ${ctx}`);
-    const mustBlock = Boolean(input.nonTransferable) || Boolean(input.paused) || (input.frozenShare ?? 0) >= 0.999;
+    const mustBlock = Boolean(input.nonTransferable) || Boolean(input.paused) || Boolean(input.honeypot) || (input.frozenShare ?? 0) >= 0.999;
     assert.equal(h.verdict === "blocked", mustBlock, `blocked exactly when the chain says so ${ctx}`);
     if (h.advice !== null) assert.doesNotMatch(h.advice, BAD_TEXT, `${h.advice} ${ctx}`);
     // Verdicts describe the market: what is kept of the part that can be offered (not frozen, after the token's fee).
     const fee = Math.min(Math.max(input.transferFeeShare ?? 0, 0), 1);
-    const offered = h.paperUsd * (1 - Math.min(Math.max(input.frozenShare ?? 0, 0), 1)) * (1 - fee);
+    const frozen = Math.min(Math.max(input.frozenShare ?? 0, 0), 1);
+    const offered = h.paperUsd * (1 - frozen) * (1 - fee);
     const marketKeep = offered > 0 ? h.sellableUsd / offered : 0;
-    if (h.verdict === "easy") assert.ok(marketKeep >= 0.98 && fee < 0.2, `easy ${ctx}`);
-    if (h.verdict === "thin") assert.ok(marketKeep >= 0.8 && fee < 0.2, `thin ${ctx}`);
-    if (h.verdict === "hard") assert.ok(marketKeep < 0.8 || fee >= 0.2, `hard ${ctx}`);
+    // A fifth or more lost to the token's fee, or locked by a freeze, is never "easy" or "thin".
+    if (h.verdict === "easy") assert.ok(marketKeep >= 0.98 && fee < 0.2 && frozen < 0.2, `easy ${ctx}`);
+    if (h.verdict === "thin") assert.ok(marketKeep >= 0.8 && fee < 0.2 && frozen < 0.2, `thin ${ctx}`);
+    if (h.verdict === "hard") assert.ok(marketKeep < 0.8 || fee >= 0.2 || frozen >= 0.2, `hard ${ctx}`);
+    // The plain "sell all of it at close to this price" is only said when nothing is frozen and no fee is taken.
+    if (h.reasons[0] === "Deep market: you could sell all of it at close to this price.") assert.ok(frozen === 0 && fee === 0, `promise ${ctx}`);
+    if (frozen > 0 || fee > 0) assert.doesNotMatch(h.reasons[0], /you could sell all of it at close to this price\.$/, `no full promise ${ctx}`);
     if (h.liquidityUsd !== null && h.liquidityUsd >= 1) assert.ok(h.sellableUsd <= h.liquidityUsd / IMPACT_K + 1e-9, `pool bound ${ctx}`);
     assert.ok(h.reasons.length >= 1, `has a reason ${ctx}`);
     for (const r of h.reasons) assert.doesNotMatch(r, BAD_TEXT, `${r} ${ctx}`);

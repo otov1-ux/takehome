@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { UpstreamError, coingeckoMode, getTokenMarkets, maxTokens } from "@/lib/coingecko";
+import { UpstreamError, coingeckoMode, getTokenInfo, getTokenMarkets, maxTokens } from "@/lib/coingecko";
 import { WSOL, WalletTooLargeError, getMintFlags, getWalletTokens } from "@/lib/solana";
 import { transferFeeShare } from "@/lib/mintinfo";
 import { assess, isSolanaAddress, summarize, type HoldingInput } from "@/lib/sellable";
@@ -8,6 +8,8 @@ import { allow, clientIp, isCrossSite } from "@/lib/ratelimit";
 export const maxDuration = 30;
 // All upstream work stops here, so a proper JSON error goes out before the platform cuts the function off.
 const WORK_BUDGET_MS = 24_000;
+// With a paid key, this many of the largest holdings are also checked for Coingecko's honeypot flag.
+const HONEYPOT_CHECKS = 5;
 
 export async function GET(request: Request) {
   if (isCrossSite(request)) return NextResponse.json({ error: "Open the app to run a check." }, { status: 403 });
@@ -78,6 +80,22 @@ export async function GET(request: Request) {
         pausable: f?.pausable ?? false,
         permanentDelegate: f?.permanentDelegate ?? false,
         transferHook: f?.transferHook ?? false,
+      });
+    }
+
+    // A paid key leaves calls to spare: ask Coingecko's token info about the largest holdings, so a token it
+    // flags as a honeypot counts as $0 in the totals. Without one, the flag is looked up when a row is opened.
+    if (coingeckoMode() === "keyed") {
+      const worth = (h: HoldingInput) => (h.priceUsd ?? 0) * h.amount;
+      const largest = inputs
+        .filter((h) => h.mint !== WSOL && worth(h) >= 1 && (h.liquidityUsd ?? 0) >= 1)
+        .sort((x, y) => worth(y) - worth(x))
+        .slice(0, HONEYPOT_CHECKS);
+      // A slow or failed lookup never holds the check up: the row still asks when it is opened.
+      const soon = Math.min(deadline, Date.now() + 4000);
+      const answers = await Promise.allSettled(largest.map((h) => getTokenInfo(h.mint, soon)));
+      answers.forEach((answer, i) => {
+        if (answer.status === "fulfilled" && answer.value.honeypot === true) largest[i].honeypot = true;
       });
     }
 

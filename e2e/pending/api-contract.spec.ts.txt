@@ -1,0 +1,223 @@
+import { expect, test } from "./fixtures";
+import { M, USDC, W, WSOL } from "./scenarios.mjs";
+
+const NOT_AN_ADDRESS = { error: "That doesn't look like a Solana wallet address." };
+const BAD_REQUEST = { ok: false, reason: "Bad request." };
+const ETH = "0x52908400098527886E0F7030069857D2E4169EE7";
+
+test.describe("GET /api/scan: contract", () => {
+  for (const [label, query] of [
+    ["no address parameter", ""],
+    ["an empty address", "?address="],
+    ["only spaces", "?address=%20%20"],
+    ["garbage", "?address=hello"],
+    ["an Ethereum address", `?address=${ETH}`],
+    ["31 characters", `?address=${"1".repeat(31)}`],
+    ["45 characters", `?address=${W.happy}1`],
+    ["a character outside base58 (0)", `?address=${W.happy.slice(0, 43)}0`],
+    ["a character outside base58 (l)", `?address=${W.happy.slice(0, 43)}l`],
+    ["markup", `?address=${encodeURIComponent("<script>alert(1)</script>")}`],
+    ["two addresses in one value", `?address=${W.happy},${W.empty}`],
+    ["a path-like value", `?address=${encodeURIComponent("../../etc/passwd")}`],
+    ["the wrong parameter name", `?a=${W.happy}`],
+  ] as const) {
+    test(`${label}: 400 with a JSON error`, async ({ request }) => {
+      const res = await request.get(`/api/scan${query}`);
+      expect(res.status()).toBe(400);
+      expect(res.headers()["content-type"]).toContain("application/json");
+      expect(await res.json()).toEqual(NOT_AN_ADDRESS);
+      // An error must never be cached by a CDN.
+      expect(res.headers()["cache-control"] ?? "").not.toContain("s-maxage");
+    });
+  }
+
+  test("a bad address never reaches Solana or CoinGecko", async ({ request, mock }) => {
+    const since = await mock.seq();
+    await request.get("/api/scan?address=hello");
+    await request.get(`/api/scan?address=${ETH}`);
+    const after = (await mock.log({ since: String(since) })).filter((e) => e.wallet === "hello" || e.wallet === ETH);
+    expect(after).toEqual([]);
+  });
+
+  test("spaces around a valid address are trimmed", async ({ request }) => {
+    const res = await request.get(`/api/scan?address=%20${W.solOnly}%20`);
+    expect(res.status()).toBe(200);
+    expect((await res.json()).address).toBe(W.solOnly);
+  });
+
+  test("when the parameter is given twice, the first value is used", async ({ request }) => {
+    const res = await request.get(`/api/scan?address=${W.solOnly}&address=${W.empty}`);
+    expect(res.status()).toBe(200);
+    expect((await res.json()).address).toBe(W.solOnly);
+  });
+
+  test("success: status, headers and the full JSON shape", async ({ request }) => {
+    const res = await request.get(`/api/scan?address=${W.happy}`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain("application/json");
+    expect(res.headers()["cache-control"]).toBe("public, s-maxage=60, stale-while-revalidate=300");
+    const json = await res.json();
+    expect(Object.keys(json).sort()).toEqual(["address", "asOf", "dataMode", "emptyAccounts", "holdings", "nftLike", "summary", "tokensFound", "tokensShown"]);
+    expect(Object.keys(json.summary).sort()).toEqual(["counts", "keepRatio", "paperUsd", "sellableUsd"]);
+    expect(Object.keys(json.summary.counts).sort()).toEqual(["easy", "hard", "none", "thin"]);
+    expect(new Date(json.asOf).toISOString()).toBe(json.asOf);
+    expect(Math.abs(Date.now() - new Date(json.asOf).getTime())).toBeLessThan(60_000);
+    for (const h of json.holdings) {
+      expect(Object.keys(h).sort()).toEqual(
+        ["amount", "freezable", "image", "keepRatio", "liquidityUsd", "mint", "mintable", "name", "paperUsd", "priceUsd", "reasons", "sellableUsd", "symbol", "verdict", "volume24hUsd"].sort(),
+      );
+      expect(typeof h.mint).toBe("string");
+      expect(typeof h.symbol).toBe("string");
+      expect(typeof h.name).toBe("string");
+      expect(typeof h.amount).toBe("number");
+      expect(typeof h.paperUsd).toBe("number");
+      expect(typeof h.sellableUsd).toBe("number");
+      expect(["easy", "thin", "hard", "none"]).toContain(h.verdict);
+      expect(Array.isArray(h.reasons) && h.reasons.length > 0).toBe(true);
+      expect(h.sellableUsd).toBeLessThanOrEqual(h.paperUsd);
+      expect(h.keepRatio).toBeGreaterThanOrEqual(0);
+      expect(h.keepRatio).toBeLessThanOrEqual(1);
+    }
+    // Sorted by paper value, largest first.
+    const papers = json.holdings.map((h: { paperUsd: number }) => h.paperUsd);
+    expect(papers).toEqual([...papers].sort((a: number, b: number) => b - a));
+  });
+
+  test("an empty wallet: 200 with zeros and an empty list", async ({ request }) => {
+    const res = await request.get(`/api/scan?address=${W.empty}`);
+    expect(res.status()).toBe(200);
+    const json = await res.json();
+    expect(json.summary).toEqual({ paperUsd: 0, sellableUsd: 0, keepRatio: 0, counts: { easy: 0, thin: 0, hard: 0, none: 0 } });
+    expect(json.holdings).toEqual([]);
+    expect(json.tokensFound).toBe(0);
+    expect(json.tokensShown).toBe(0);
+  });
+
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+    test(`${method} is refused with 405`, async ({ request }) => {
+      const res = await request.fetch(`/api/scan?address=${W.solOnly}`, { method });
+      expect(res.status()).toBe(405);
+    });
+  }
+
+  test("upstream failures keep the JSON shape { error, source }", async ({ request }) => {
+    const res = await request.get(`/api/scan?address=${W.rpcError}`);
+    expect(res.status()).toBe(502);
+    expect(res.headers()["content-type"]).toContain("application/json");
+    const json = await res.json();
+    expect(Object.keys(json).sort()).toEqual(["error", "source"]);
+    expect(res.headers()["cache-control"] ?? "").not.toContain("s-maxage");
+    // No stack trace, file path or upstream URL leaks into the body.
+    expect(JSON.stringify(json)).not.toMatch(/127\.0\.0\.1|node_modules|\.ts|at /);
+  });
+});
+
+test.describe("GET /api/quote: contract", () => {
+  for (const [label, query] of [
+    ["no parameters", ""],
+    ["no amount", `?mint=${M.qOk}`],
+    ["no mint", "?amount=5"],
+    ["an empty amount", `?mint=${M.qOk}&amount=`],
+    ["amount zero", `?mint=${M.qOk}&amount=0`],
+    ["a negative amount", `?mint=${M.qOk}&amount=-5`],
+    ["an amount that is not a number", `?mint=${M.qOk}&amount=abc`],
+    ["amount NaN", `?mint=${M.qOk}&amount=NaN`],
+    ["amount Infinity", `?mint=${M.qOk}&amount=Infinity`],
+    ["an amount with a unit", `?mint=${M.qOk}&amount=5SOL`],
+    ["a mint that is not base58", "?mint=hello&amount=5"],
+    ["an Ethereum address as mint", `?mint=${ETH}&amount=5`],
+    ["markup as mint", `?mint=${encodeURIComponent("<script>")}&amount=5`],
+  ] as const) {
+    test(`${label}: 400 with a JSON reason`, async ({ request }) => {
+      const res = await request.get(`/api/quote${query}`);
+      expect(res.status()).toBe(400);
+      expect(res.headers()["content-type"]).toContain("application/json");
+      expect(await res.json()).toEqual(BAD_REQUEST);
+    });
+  }
+
+  test("a bad request never reaches Jupiter or Solana", async ({ request, mock }) => {
+    const since = await mock.seq();
+    // A mint no other test ever sends upstream.
+    await request.get(`/api/quote?mint=${M.nft}&amount=-1`);
+    await request.get(`/api/quote?mint=${M.nft}&amount=abc`);
+    expect(await mock.log({ mint: M.nft, since: String(since) })).toEqual([]);
+  });
+
+  test("success: { ok: true, outUsd, router }", async ({ request }) => {
+    // 2,000 tokens at 0.00099 USDC each
+    const res = await request.get(`/api/quote?mint=${M.qOk}&amount=2000`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain("application/json");
+    const json = await res.json();
+    expect(Object.keys(json).sort()).toEqual(["ok", "outUsd", "router"]);
+    expect(json.ok).toBe(true);
+    expect(json.outUsd).toBeCloseTo(1.98, 6);
+    expect(json.router).toBe("metis");
+  });
+
+  test("the raw amount sent to Jupiter is rounded down to the token's smallest unit", async ({ request, mock }) => {
+    const since = await mock.seq();
+    // 1.23456789 tokens with 6 decimals -> 1234567 units
+    await request.get(`/api/quote?mint=${M.qOk}&amount=1.23456789`);
+    // Other specs quote this token too, with other amounts: look only at amounts starting 12345…
+    const amounts = (await mock.log({ kind: "jup", mint: M.qOk, since: String(since) })).map((c) => c.amount ?? "").filter((a) => a.startsWith("12345") && a.length < 10);
+    expect(amounts).toEqual(["1234567"]);
+  });
+
+  test("an amount in scientific notation is accepted", async ({ request }) => {
+    const res = await request.get(`/api/quote?mint=${WSOL}&amount=1e-3`);
+    expect(res.status()).toBe(200);
+    // 0.001 SOL at the mock's 145.50 USDC per SOL
+    expect((await res.json()).outUsd).toBeCloseTo(0.1455, 6);
+  });
+
+  test("USDC: answered without a route", async ({ request }) => {
+    const res = await request.get(`/api/quote?mint=${USDC}&amount=12.5`);
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, outUsd: 12.5, router: "none needed" });
+  });
+
+  test("no route: 200 with { ok: false, reason }", async ({ request }) => {
+    const res = await request.get(`/api/quote?mint=${M.qNoRoute}&amount=7`);
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({ ok: false, reason: "No route found: nobody is offering to buy this amount right now." });
+  });
+
+  test("too small to quote: 200 with { ok: false, reason }", async ({ request }) => {
+    const res = await request.get(`/api/quote?mint=${M.qOk}&amount=0.0000001`);
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({ ok: false, reason: "That amount is too small to quote." });
+  });
+
+  test("a mint Solana does not know: 502 with a reason", async ({ request }) => {
+    const res = await request.get("/api/quote?mint=NoSuchMint111111111111111111111111111111111&amount=5");
+    expect(res.status()).toBe(502);
+    expect(await res.json()).toEqual({ ok: false, reason: "Couldn't read this token from Solana right now." });
+  });
+
+  test("Jupiter rate-limited: 429 with a reason", async ({ request }) => {
+    const res = await request.get(`/api/quote?mint=${M.q429}&amount=5`);
+    expect(res.status()).toBe(429);
+    expect(await res.json()).toEqual({ ok: false, reason: "Live quotes are busy. Try again in a few seconds." });
+  });
+
+  test("Jupiter silent: 504 with a reason", async ({ request }) => {
+    const res = await request.get(`/api/quote?mint=${M.qHang}&amount=5`, { timeout: 20_000 });
+    expect(res.status()).toBe(504);
+    expect(await res.json()).toEqual({ ok: false, reason: "The quote service didn't answer in time." });
+  });
+
+  for (const method of ["POST", "PUT", "DELETE"] as const) {
+    test(`${method} is refused with 405`, async ({ request }) => {
+      const res = await request.fetch(`/api/quote?mint=${USDC}&amount=5`, { method });
+      expect(res.status()).toBe(405);
+    });
+  }
+
+  test("quotes are never cached by the browser or a CDN", async ({ request }) => {
+    const res = await request.get(`/api/quote?mint=${USDC}&amount=5`);
+    expect(res.headers()["cache-control"] ?? "").not.toContain("s-maxage");
+    expect(res.headers()["cache-control"] ?? "").not.toContain("public");
+  });
+});

@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The end-to-end tests are not part of the app: keep their class names out of the stylesheet. */
+@source not "../../e2e";
 
 :root {
   color-scheme: dark;

@@ -1,0 +1,148 @@
+import type { APIResponse } from "@playwright/test";
+import { expect, failedRequest, test } from "./fixtures";
+import { USDC, W } from "./scenarios.mjs";
+
+// The four headers set for every path in next.config.ts.
+const SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "x-frame-options": "DENY",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+};
+
+function expectSecurityHeaders(res: APIResponse, where: string) {
+  const headers = res.headers();
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(headers[name], `${name} on ${where}`).toBe(value);
+}
+
+/** Width and height from a PNG's IHDR chunk; throws if the bytes are not a PNG. */
+function pngSize(body: Buffer): { width: number; height: number } {
+  expect(body.subarray(0, 8).toString("hex"), "PNG signature").toBe("89504e470d0a1a0a");
+  expect(body.subarray(12, 16).toString("ascii")).toBe("IHDR");
+  return { width: body.readUInt32BE(16), height: body.readUInt32BE(20) };
+}
+
+test.describe("document head", () => {
+  test("title, description, language, viewport and theme colour", async ({ page }) => {
+    await page.goto("/");
+    await expect(page).toHaveTitle("Sellable — what your Solana wallet is really worth");
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      "content",
+      "See the paper value of a Solana wallet next to what you could actually sell it for, using live liquidity data.",
+    );
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", "width=device-width, initial-scale=1");
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#0b0d10");
+    await expect(page.locator('meta[charset], meta[charSet]')).toHaveCount(1);
+  });
+
+  test("Open Graph and Twitter card tags", async ({ page }) => {
+    await page.goto("/");
+    const og = (property: string) => page.locator(`meta[property="og:${property}"]`);
+    const tw = (name: string) => page.locator(`meta[name="twitter:${name}"]`);
+    await expect(og("title")).toHaveAttribute("content", "Sellable");
+    await expect(og("description")).toHaveAttribute("content", "How much of your Solana wallet could you actually sell?");
+    await expect(og("type")).toHaveAttribute("content", "website");
+    await expect(og("image")).toHaveAttribute("content", /^https?:\/\/[^/]+\/opengraph-image(\?.*)?$/);
+    await expect(og("image:type")).toHaveAttribute("content", "image/png");
+    await expect(og("image:width")).toHaveAttribute("content", "1200");
+    await expect(og("image:height")).toHaveAttribute("content", "630");
+    await expect(og("image:alt")).toHaveAttribute("content", "Sellable: how much of your Solana wallet could you actually sell?");
+    await expect(tw("card")).toHaveAttribute("content", "summary_large_image");
+    await expect(tw("title")).toHaveAttribute("content", "Sellable");
+    await expect(tw("image")).toHaveAttribute("content", /\/opengraph-image(\?.*)?$/);
+  });
+
+  test("the head is the same on a share link (the address is not put into the title or tags)", async ({ page }) => {
+    await page.goto(`/?a=${W.solOnly}`);
+    await expect(page).toHaveTitle("Sellable — what your Solana wallet is really worth");
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", "Sellable");
+  });
+});
+
+test.describe("image assets", () => {
+  test("/opengraph-image is a 1200 x 630 PNG, and the tag in the head points at it", async ({ page, request }) => {
+    const res = await request.get("/opengraph-image");
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toBe("image/png");
+    expect(pngSize(await res.body())).toEqual({ width: 1200, height: 630 });
+    expectSecurityHeaders(res, "/opengraph-image");
+
+    await page.goto("/");
+    const content = await page.locator('meta[property="og:image"]').getAttribute("content");
+    const url = new URL(content!);
+    const linked = await request.get(url.pathname + url.search);
+    expect(linked.status()).toBe(200);
+    expect(pngSize(await linked.body())).toEqual({ width: 1200, height: 630 });
+  });
+
+  test("/icon is a 64 x 64 PNG, and the page links to it", async ({ page, request }) => {
+    const res = await request.get("/icon");
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toBe("image/png");
+    expect(pngSize(await res.body())).toEqual({ width: 64, height: 64 });
+
+    await page.goto("/");
+    const link = page.locator('link[rel="icon"]');
+    await expect(link).toHaveAttribute("href", /^\/icon(\?.*)?$/);
+    await expect(link).toHaveAttribute("type", "image/png");
+    const href = await link.getAttribute("href");
+    expect((await request.get(href!)).status()).toBe(200);
+  });
+});
+
+test.describe("404 page", () => {
+  test("an unknown path answers 404 with a page that says so", async ({ page, consoleAllow }) => {
+    consoleAllow.push(failedRequest(404));
+    const res = await page.goto("/no-such-page");
+    expect(res?.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("404");
+    await expect(page.getByText("This page could not be found.")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  });
+
+  // BUG (NOTE): the 404 page is Next's stock one. It has no link back to the app and nothing of the app's look.
+  // Suggested fix: add src/app/not-found.tsx with the "Sellable" wordmark, one sentence and a link to "/".
+  test("the 404 page offers a way back to the app", async ({ page, consoleAllow }) => {
+    test.fail();
+    consoleAllow.push(failedRequest(404));
+    await page.goto("/no-such-page");
+    expect(await page.getByRole("link").count()).toBeGreaterThan(0);
+  });
+
+  test("unknown API paths answer 404", async ({ request }) => {
+    expect((await request.get("/api/nope")).status()).toBe(404);
+    expect((await request.get("/api")).status()).toBe(404);
+  });
+});
+
+test.describe("security headers from next.config.ts", () => {
+  test("on the page", async ({ request }) => {
+    const res = await request.get("/");
+    expect(res.status()).toBe(200);
+    expectSecurityHeaders(res, "/");
+  });
+
+  test("on a share link", async ({ request }) => {
+    expectSecurityHeaders(await request.get(`/?a=${W.solOnly}`), "/?a=…");
+  });
+
+  test("on both API routes, for good and bad requests", async ({ request }) => {
+    expectSecurityHeaders(await request.get(`/api/scan?address=${W.solOnly}`), "/api/scan 200");
+    expectSecurityHeaders(await request.get("/api/scan?address=bad"), "/api/scan 400");
+    expectSecurityHeaders(await request.get(`/api/quote?mint=${USDC}&amount=1`), "/api/quote 200");
+    expectSecurityHeaders(await request.get("/api/quote"), "/api/quote 400");
+    expectSecurityHeaders(await request.fetch("/api/scan", { method: "POST" }), "/api/scan 405");
+  });
+
+  test("on the 404 page and on a script file", async ({ page, request }) => {
+    expectSecurityHeaders(await request.get("/no-such-page"), "404");
+    await page.goto("/");
+    const script = await page.locator("script[src]").first().getAttribute("src");
+    expectSecurityHeaders(await request.get(script!), "a script chunk");
+  });
+
+  test("the page cannot be framed by another site", async ({ request }) => {
+    expect((await request.get("/")).headers()["x-frame-options"]).toBe("DENY");
+  });
+});

@@ -182,8 +182,16 @@ test("a token frozen in the wallet can't be sold, whatever its market looks like
 test("a partly frozen balance sells only its free part", () => {
   const h = assess({ ...base, frozenShare: 0.5 });
   assert.ok(Math.abs(h.sellableUsd - estimateSellable(50, base.liquidityUsd)) < 1e-9);
-  assert.equal(h.verdict, "easy", "the verdict describes the market; the frozen part is its own line");
+  assert.equal(h.verdict, "hard", "half of it locked is not easy, however deep the market");
+  assert.equal(h.reasons[0], "Deep market: the part that isn't frozen would sell at close to this price.");
   assert.ok(h.reasons.includes("50% of this balance is frozen in this wallet and can't be sold."));
+  // A small frozen part leaves the verdict to the market, and the first sentence still doesn't promise all of it.
+  const small = assess({ ...base, frozenShare: 0.1 });
+  assert.equal(small.verdict, "easy");
+  assert.equal(small.reasons[0], "Deep market: the part that isn't frozen would sell at close to this price.");
+  // In a thin market the sentence is about the part that can be sold.
+  const thin = assess({ ...base, amount: 1000, liquidityUsd: 2000, frozenShare: 0.5 });
+  assert.match(thin.reasons[0], /Selling all that isn't frozen at once would push the price down/);
 });
 
 test("non-transferable and paused tokens are blocked", () => {
@@ -206,10 +214,46 @@ test("a transfer fee comes off the sellable value and is spelled out", () => {
   assert.match(h.reasons[0], /Deep market/);
   assert.ok(h.reasons.includes("This token takes 5% of every transfer, including your sale."));
   assert.ok(assess({ ...base, transferFeeShare: 0.0025 }).reasons.includes("This token takes 0.25% of every transfer, including your sale."));
+  assert.equal(h.reasons[0], "Deep market: you could sell all of it at close to this price, less the token's own fee.");
+  // A fee of a fifth or more leads the row, and is said once.
+  const heavy = assess({ ...base, transferFeeShare: 0.25 });
+  assert.equal(heavy.verdict, "hard");
+  assert.equal(heavy.reasons[0], "Its market is deep, but the token itself takes 25% of every transfer, including your sale.");
+  assert.equal(heavy.reasons.filter((r) => r.includes("of every transfer")).length, 1);
   assert.equal(assess({ ...base, transferFeeShare: 0.5 }).verdict, "hard");
+  // In a thin market the loss figure is the market's; the fee is named as coming on top.
+  const thinFee = assess({ ...base, amount: 1000, liquidityUsd: 2000, transferFeeShare: 0.05 });
+  assert.match(thinFee.reasons[0], /you could lose roughly \d+%, before the token's own fee\.$/);
+  assert.ok(thinFee.reasons.includes("This token takes 5% of every transfer, including your sale."));
   // Junk values are ignored or clamped, never NaN.
   for (const bad of [NaN, -1, Infinity]) assert.ok(Number.isFinite(assess({ ...base, transferFeeShare: bad }).sellableUsd));
-  assert.equal(assess({ ...base, transferFeeShare: 7 }).sellableUsd, 0);
+  // A fee of everything is a token that can't be sold.
+  const all = assess({ ...base, transferFeeShare: 7 });
+  assert.equal(all.sellableUsd, 0);
+  assert.equal(all.verdict, "blocked");
+  assert.match(all.reasons[0], /whole of every transfer/);
+});
+
+test("a token Coingecko flags as a honeypot can't be sold", () => {
+  const h = assess({ ...base, honeypot: true });
+  assert.equal(h.verdict, "blocked");
+  assert.equal(h.sellableUsd, 0);
+  assert.equal(h.paperUsd, 100, "the paper value is still shown");
+  assert.match(h.reasons[0], /Coingecko flags this token as a honeypot/);
+  assert.match(h.advice ?? "", /Count it as \$0/);
+  assert.equal(assess({ ...base, honeypot: false }).verdict, "easy");
+});
+
+test("dollar amounts from a million up are short enough for a phone", () => {
+  assert.equal(formatUsd(999_999), "$999,999");
+  assert.equal(formatUsd(1_000_000), "$1M");
+  assert.equal(formatUsd(1_250_000_002), "$1.25B");
+  assert.equal(formatUsd(12_345_678), "$12.35M");
+  assert.equal(formatUsd(7_017_572), "$7.02M");
+  assert.equal(formatUsd(1e21), "$999T+");
+  assert.equal(formatPrice(95_000), "$95,000.00");
+  assert.equal(formatPrice(1e18), "$999T+");
+  for (const n of [1e6, 9.99e8, 1e9, 1e12, 9.99e14, 1e15, 1e30]) assert.ok(formatUsd(n).length <= 15, formatUsd(n));
 });
 
 test("other Token-2022 powers are warnings, not verdicts", () => {

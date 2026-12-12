@@ -1,0 +1,130 @@
+import type { Page } from "@playwright/test";
+import { addressInput, check, checkButton, errorAlert, expect, loading, results, scan, summaryCard, test } from "./fixtures";
+import { W } from "./scenarios.mjs";
+
+function scanRequests(page: Page): string[] {
+  const urls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/scan")) urls.push(r.url());
+  });
+  return urls;
+}
+
+test.describe("share links", () => {
+  test("/?a=<valid address> runs the check on arrival, once", async ({ page, baseURL }) => {
+    const scans = scanRequests(page);
+    await page.goto(`/?a=${W.solOnly}`);
+    await expect(summaryCard(page)).toContainText("Wallet So1o…So1o");
+    await expect(summaryCard(page)).toContainText("$375.00");
+    await expect(addressInput(page)).toHaveValue(W.solOnly);
+    await page.waitForTimeout(300);
+    expect(scans).toEqual([`${baseURL}/api/scan?address=${W.solOnly}`]);
+  });
+
+  test("/?a= with spaces around a valid address still runs", async ({ page }) => {
+    await page.goto(`/?a=%20%20${W.solOnly}%20`);
+    await expect(summaryCard(page)).toContainText("Wallet So1o…So1o");
+    await expect(addressInput(page)).toHaveValue(W.solOnly);
+  });
+
+  for (const [label, query] of [
+    ["garbage", "?a=not-an-address"],
+    ["an Ethereum address", "?a=0x52908400098527886E0F7030069857D2E4169EE7"],
+    ["an empty value", "?a="],
+    ["the parameter given twice", `?a=${W.solOnly}&a=${W.empty}`],
+    ["another parameter name", `?address=${W.solOnly}`],
+  ] as const) {
+    test(`/${query.slice(0, 24)}… (${label}) is ignored: no check, no error`, async ({ page }) => {
+      const scans = scanRequests(page);
+      await page.goto(`/${query}`);
+      await expect(checkButton(page)).toBeEnabled();
+      await page.waitForTimeout(500);
+      expect(scans).toEqual([]);
+      await expect(errorAlert(page)).toHaveCount(0);
+      await expect(results(page)).toHaveCount(0);
+      await expect(loading(page)).toHaveCount(0);
+    });
+  }
+
+  test("/?a=<markup> is neither run nor rendered as markup", async ({ page, request }) => {
+    let dialogs = 0;
+    page.on("dialog", (d) => {
+      dialogs += 1;
+      void d.dismiss();
+    });
+    const payload = `"><script>window.__xss=1</script><img src=x onerror="window.__xss=1">`;
+    await page.goto(`/?a=${encodeURIComponent(payload)}`);
+    await expect(checkButton(page)).toBeEnabled();
+    expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+    await expect(page.locator('img[src="x"]')).toHaveCount(0);
+    expect(dialogs).toBe(0);
+
+    // The server-rendered HTML carries the value only in escaped form.
+    const html = await (await request.get(`/?a=${encodeURIComponent(payload)}`)).text();
+    expect(html).not.toContain("<script>window.__xss=1</script>");
+    expect(html).not.toContain('<img src=x onerror="window.__xss=1">');
+  });
+
+  test('"Copy link to this check" puts /?a=<address> on the clipboard', async ({ page, context, baseURL }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await scan(page, W.solOnly);
+    const copy = page.getByRole("button", { name: "Copy link to this check" });
+    await copy.click();
+    await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/?a=${W.solOnly}`);
+    // The label goes back after two seconds.
+    await expect(copy).toBeVisible({ timeout: 4000 });
+  });
+
+  test("the copied link opens the same result", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await scan(page, W.happy);
+    await page.getByRole("button", { name: "Copy link to this check" }).click();
+    await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+
+    const other = await context.newPage();
+    await other.goto(link);
+    await expect(summaryCard(other)).toContainText("Wallet Happ…Path");
+    await expect(summaryCard(other)).toContainText("$42,602");
+    await expect(summaryCard(other)).toContainText("$8,517");
+    await other.close();
+  });
+
+  test("the link is for the wallet on screen, not the one the page was opened with", async ({ page, context, baseURL }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(`/?a=${W.solOnly}`);
+    await expect(summaryCard(page)).toContainText("Wallet So1o…So1o");
+    await check(page, W.walletA);
+    await expect(summaryCard(page)).toContainText("Wallet Wa11…AAAA");
+    await page.getByRole("button", { name: "Copy link to this check" }).click();
+    await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/?a=${W.walletA}`);
+  });
+
+  test("when the clipboard is not available, the link is offered in a prompt instead", async ({ page, baseURL }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("blocked")) }, configurable: true });
+    });
+    await scan(page, W.solOnly);
+    const seen: { type: string; message: string; value: string }[] = [];
+    page.on("dialog", (d) => {
+      seen.push({ type: d.type(), message: d.message(), value: d.defaultValue() });
+      void d.dismiss();
+    });
+    await page.getByRole("button", { name: "Copy link to this check" }).click();
+    await expect.poll(() => seen.length).toBe(1);
+    expect(seen[0]).toEqual({ type: "prompt", message: "Copy this link", value: `${baseURL}/?a=${W.solOnly}` });
+    await expect(page.getByRole("button", { name: "Copy link to this check" })).toBeVisible();
+  });
+
+  // BUG (NOTE): checking a wallet does not change the address bar. After a check the URL is still "/", so
+  // Reload loses the result, Back leaves the site, and the URL a user copies from the bar is not a link to the
+  // result. Opened from /?a=X and then checking Y, the bar still says X.
+  // Suggested fix: after a successful scan, `window.history.replaceState(null, "", `/?a=${a}`)`.
+  test("after a check, the address bar holds a link to that result", async ({ page, baseURL }) => {
+    test.fail();
+    await scan(page, W.solOnly);
+    expect(page.url()).toBe(`${baseURL}/?a=${W.solOnly}`);
+  });
+});

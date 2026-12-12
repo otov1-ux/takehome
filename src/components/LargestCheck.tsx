@@ -67,17 +67,19 @@ export default function LargestCheck({ holdings }: { holdings: Holding[] }) {
   const missed = p.asked - p.answered;
   return (
     <div className="mt-3 text-sm" aria-live="polite">
-      {p.state !== "running" && (
-        <button
-          type="button"
-          onClick={() => void start()}
-          className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:border-white/40"
-        >
-          {p.state === "done" ? "Check again" : `Check the ${targets.length} largest holdings with live quotes`}
-        </button>
-      )}
+      {/* The button stays in place while the check runs, so keyboard focus is not lost. */}
+      <button
+        type="button"
+        onClick={() => {
+          if (p.state !== "running") void start();
+        }}
+        aria-disabled={p.state === "running"}
+        className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:border-white/40 aria-disabled:opacity-60 pointer-coarse:min-h-10"
+      >
+        {p.state === "running" ? "Checking…" : p.state === "done" ? "Check again" : `Check the ${targets.length} largest holdings with live quotes`}
+      </button>
       {p.state === "running" && (
-        <p className="text-white/75">
+        <p className="mt-2 text-white/75">
           Asking Jupiter for live quotes: {p.asked} of {targets.length} done…
         </p>
       )}

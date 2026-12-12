@@ -22,6 +22,13 @@ interface ScanResult {
   asOf: string;
 }
 
+/** A 200 answer only counts as a result when it has the parts the screen is built from. */
+function isScanResult(v: unknown): v is ScanResult {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Partial<ScanResult>;
+  return typeof r.address === "string" && typeof r.summary === "object" && r.summary !== null && Array.isArray(r.holdings) && typeof r.asOf === "string";
+}
+
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 function headline(s: Summary): string {
@@ -32,7 +39,7 @@ function headline(s: Summary): string {
   const blocked = s.counts.blocked;
   const notes =
     (none > 0 ? ` ${none} token${none === 1 ? " has" : "s have"} no price, or no market behind ${none === 1 ? "its" : "their"} price.` : "") +
-    (blocked > 0 ? ` ${blocked} token${blocked === 1 ? "" : "s"} can't be sold at all: frozen in this wallet, or built not to move.` : "");
+    (blocked > 0 ? ` ${blocked} token${blocked === 1 ? "" : "s"} can't be sold at all: frozen, built not to move, or flagged as a trap.` : "");
   if (pct >= 99) return `Nearly all of this wallet's paper value could be sold at today's prices.${notes}`;
   const share = pct < 1 ? "Less than 1%" : `About ${pct}%`;
   return `${share} of this wallet's paper value could be sold today. Selling everything at once would lose roughly ${formatUsd(gap)}: some markets are too thin, or missing.${notes}`;
@@ -97,7 +104,8 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
         message = "The server sent an answer we couldn't read. Try again in a moment.";
       }
       if (!message) {
-        if (res.ok) data = json as ScanResult;
+        if (res.ok && isScanResult(json)) data = json;
+        else if (res.ok) message = "The server sent an answer we couldn't read. Try again in a moment.";
         else message = (json as { error?: string } | null)?.error ?? "Something went wrong. Try again in a moment.";
       }
     } catch {
@@ -107,6 +115,8 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
     if (data) {
       setResult(data);
       setState("done");
+      // The address bar becomes a link to this result, so a reload or a copied URL shows it again.
+      window.history.replaceState(null, "", `/?a=${a}`);
     } else {
       setState("error");
       setError(message);
@@ -166,7 +176,7 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
         className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
           e.preventDefault();
-          void scan(address);
+          if (!busy) void scan(address);
         }}
       >
         <label htmlFor="addr" className="sr-only">
@@ -180,12 +190,14 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
+          aria-invalid={state === "error"}
+          aria-describedby={state === "error" ? "addr-error" : undefined}
           className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-mono text-sm outline-none placeholder:text-white/50 focus:border-white/40"
         />
         <button
           type="submit"
-          disabled={busy}
-          className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black disabled:opacity-60"
+          aria-disabled={busy}
+          className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black aria-disabled:opacity-60"
         >
           {busy ? "Checking…" : "Check wallet"}
         </button>
@@ -196,9 +208,11 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
           <button
             key={`${w.name}-${i}`}
             type="button"
-            disabled={busy}
-            onClick={() => void onConnect(i)}
-            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 disabled:opacity-60"
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) void onConnect(i);
+            }}
+            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 aria-disabled:opacity-60 pointer-coarse:min-h-10"
           >
             Connect {w.name}
           </button>
@@ -206,7 +220,7 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
         {wallets.length === 0 && siteUrl.startsWith("https://") && (
           <a
             href={phantomBrowseLink(siteUrl)}
-            className="hidden rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 pointer-coarse:inline-block"
+            className="hidden items-center rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 pointer-coarse:inline-flex pointer-coarse:min-h-10"
           >
             Open in Phantom to connect
           </a>
@@ -215,12 +229,13 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
           <button
             key={ex.address}
             type="button"
-            disabled={busy}
+            aria-disabled={busy}
             onClick={() => {
+              if (busy) return;
               setAddress(ex.address);
               void scan(ex.address);
             }}
-            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 disabled:opacity-60"
+            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 aria-disabled:opacity-60 pointer-coarse:min-h-10"
           >
             {ex.label}
           </button>
@@ -236,13 +251,13 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
       </p>
 
       {state === "error" && (
-        <p role="alert" className="mt-6 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <p id="addr-error" role="alert" className="mt-6 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {error}
         </p>
       )}
 
       {state === "loading" && (
-        <div aria-hidden="true" className="mt-6 animate-pulse space-y-3">
+        <div aria-hidden="true" className="mt-6 animate-pulse space-y-3 motion-reduce:animate-none">
           <div className="h-32 rounded-2xl bg-white/5" />
           <div className="h-14 rounded-xl bg-white/5" />
           <div className="h-14 rounded-xl bg-white/5" />
@@ -259,20 +274,20 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
               <button
                 type="button"
                 onClick={() => void copyLink()}
-                className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white hover:border-white/40"
+                className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white hover:border-white/40 pointer-coarse:min-h-10"
               >
                 {copied ? "Link copied" : "Copy link to this check"}
               </button>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-4">
-              <div>
+            <div className="mt-3 grid grid-cols-1 gap-4 min-[360px]:grid-cols-2">
+              <div className="min-w-0">
                 <p className="text-sm text-white/60">Paper value</p>
-                <p className="text-2xl font-semibold tabular-nums sm:text-3xl">{formatUsd(s.paperUsd)}</p>
+                <p className="break-words text-2xl font-semibold tabular-nums sm:text-3xl">{formatUsd(s.paperUsd)}</p>
                 <p className="text-xs text-white/55">last price × balance</p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm text-white/60">Sellable now (est.)</p>
-                <p className="text-2xl font-semibold tabular-nums text-emerald-300 sm:text-3xl">{formatUsd(s.sellableUsd)}</p>
+                <p className="break-words text-2xl font-semibold tabular-nums text-emerald-300 sm:text-3xl">{formatUsd(s.sellableUsd)}</p>
                 <p className="text-xs text-white/55">if sold today, all at once</p>
               </div>
             </div>
@@ -339,7 +354,7 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
           )}
 
           <details className="mt-4 text-xs text-white/60">
-            <summary className="cursor-pointer py-1">How is &quot;sellable&quot; worked out?</summary>
+            <summary className="cursor-pointer py-1 pointer-coarse:py-3">How is &quot;sellable&quot; worked out?</summary>
             <p className="mt-2">
               For each token we look at how much of it sits in its trading pools and estimate how far the price would fall if this wallet
               sold everything at once. The estimate is tuned against live quotes to lean cautious; it can still be wrong. A token that

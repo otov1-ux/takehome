@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useWallets } from "@/lib/useWallets";
 import { formatUsd, isSolanaAddress, type Holding, type Summary } from "@/lib/sellable";
 import { APP_NAME } from "@/lib/brand";
+import { phantomBrowseLink } from "@/lib/links";
 import Row from "./Row";
 
 interface ScanResult {
@@ -41,7 +42,7 @@ function headline(s: Summary): string {
   return `${share} of this wallet's paper value could be sold today. Selling everything at once would lose roughly ${formatUsd(gap)}: some markets are too thin, or missing.${notes}`;
 }
 
-export default function Scanner({ initialAddress = "" }: { initialAddress?: string }) {
+export default function Scanner({ initialAddress = "", siteUrl = "" }: { initialAddress?: string; siteUrl?: string }) {
   const { wallets, connect } = useWallets();
   const [address, setAddress] = useState(initialAddress);
   const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
@@ -188,6 +189,14 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
             Connect {w.name}
           </button>
         ))}
+        {wallets.length === 0 && siteUrl.startsWith("https://") && (
+          <a
+            href={phantomBrowseLink(siteUrl)}
+            className="hidden rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 pointer-coarse:inline-block"
+          >
+            Open in Phantom to connect
+          </a>
+        )}
         {EXAMPLES.map((ex) => (
           <button
             key={ex.address}

@@ -6,6 +6,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
   // A shared link carries the wallet address as ?a=...
   const { a } = await searchParams;
   const initialAddress = typeof a === "string" && isSolanaAddress(a.trim()) ? a.trim() : "";
+  // The public address of this deployment, for the "open in a wallet app" link on phones.
+  const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 py-10 sm:py-16">
@@ -16,7 +18,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
         nothing. Paste a Solana wallet address to see its paper value next to an estimate of what the market could really pay today.
       </p>
       <div className="mt-8">
-        <Scanner initialAddress={initialAddress} />
+        <Scanner initialAddress={initialAddress} siteUrl={siteUrl} />
       </div>
       <section aria-labelledby="how" className="mt-14 border-t border-white/10 pt-8">
         <h2 id="how" className="text-sm font-semibold text-white/80">

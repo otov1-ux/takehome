@@ -5,7 +5,9 @@ import "server-only";
 // endpoints (much lower rate limit, same data shape).
 
 const KEY = process.env.COINGECKO_API_KEY;
-const BASE = KEY ? "https://pro-api.coingecko.com/api/v3/onchain" : "https://api.geckoterminal.com/api/v2";
+// COINGECKO_BASE_URL exists so the test suite can point the app at a local mock. Leave it unset in production.
+const BASE =
+  process.env.COINGECKO_BASE_URL ?? (KEY ? "https://pro-api.coingecko.com/api/v3/onchain" : "https://api.geckoterminal.com/api/v2");
 export const COINGECKO_MODE: "keyed" | "keyless" = KEY ? "keyed" : "keyless";
 export const MAX_TOKENS = KEY ? 150 : 30;
 const CHUNK = 30;

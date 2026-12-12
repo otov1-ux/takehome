@@ -2,47 +2,18 @@ import { NextResponse } from "next/server";
 import { isSolanaAddress } from "@/lib/sellable";
 import { USDC, toRawAmount, usdcToUsd, type QuoteResult } from "@/lib/quote";
 import { allow, clientIp } from "@/lib/ratelimit";
+import { getTokenDecimals } from "@/lib/solana";
 
 // Live cross-check for the estimate: asks Jupiter what selling this amount for
 // USDC would pay right now. Quote only: no wallet, no transaction is built.
 
-export const maxDuration = 20;
+export const maxDuration = 30;
 
 const JUP_KEY = process.env.JUPITER_API_KEY;
-const RPCS = [process.env.SOLANA_RPC_URL, "https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"].filter(
-  (u): u is string => Boolean(u),
-);
-const WSOL = "So11111111111111111111111111111111111111112";
+// JUPITER_BASE_URL exists so the test suite can point the app at a local mock. Leave it unset in production.
+const JUP_BASE = process.env.JUPITER_BASE_URL ?? "https://api.jup.ag";
 
-const decimalsCache = new Map<string, number>();
 const quoteCache = new Map<string, { at: number; body: QuoteResult }>();
-
-async function getDecimals(mint: string): Promise<number | null> {
-  if (mint === WSOL) return 9;
-  const hit = decimalsCache.get(mint);
-  if (hit !== undefined) return hit;
-  for (const url of RPCS) {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTokenSupply", params: [mint] }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(7000),
-      });
-      if (!res.ok) continue;
-      const json = (await res.json()) as { result?: { value?: { decimals?: number } } };
-      const d = json.result?.value?.decimals;
-      if (typeof d === "number") {
-        decimalsCache.set(mint, d);
-        return d;
-      }
-    } catch {
-      // try the next endpoint
-    }
-  }
-  return null;
-}
 
 const reply = (body: QuoteResult, status = 200) => NextResponse.json(body, { status });
 
@@ -62,7 +33,7 @@ export async function GET(request: Request) {
   const cached = quoteCache.get(key);
   if (cached && Date.now() - cached.at < 30_000) return reply(cached.body);
 
-  const decimals = await getDecimals(mint);
+  const decimals = await getTokenDecimals(mint);
   if (decimals === null) return reply({ ok: false, reason: "Couldn't read this token from Solana right now." }, 502);
   const raw = toRawAmount(amount, decimals);
   if (raw === null) return reply({ ok: false, reason: "That amount is too small to quote." });
@@ -72,7 +43,7 @@ export async function GET(request: Request) {
 
   let res: Response;
   try {
-    res = await fetch(`https://api.jup.ag/swap/v2/order?inputMint=${mint}&outputMint=${USDC}&amount=${raw}`, {
+    res = await fetch(`${JUP_BASE}/swap/v2/order?inputMint=${mint}&outputMint=${USDC}&amount=${raw}`, {
       headers,
       cache: "no-store",
       signal: AbortSignal.timeout(9000),

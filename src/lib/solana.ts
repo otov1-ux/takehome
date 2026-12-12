@@ -4,9 +4,15 @@ import { UpstreamError } from "./coingecko";
 // Read-only Solana mainnet access over JSON-RPC. No keys in the client: any
 // keyed RPC URL lives in SOLANA_RPC_URL on the server.
 
-const RPCS = [process.env.SOLANA_RPC_URL, "https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"].filter(
-  (u): u is string => Boolean(u),
-);
+// SOLANA_RPC_URL may hold one URL or several separated by commas; they are tried first.
+// Public endpoints are the fallback unless SOLANA_RPC_PUBLIC_FALLBACK=off (used by the test suite).
+const OWN_RPCS = (process.env.SOLANA_RPC_URL ?? "")
+  .split(",")
+  .map((u) => u.trim())
+  .filter(Boolean);
+const PUBLIC_RPCS =
+  process.env.SOLANA_RPC_PUBLIC_FALLBACK === "off" ? [] : ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"];
+const RPCS = [...OWN_RPCS, ...PUBLIC_RPCS];
 
 export const WSOL = "So11111111111111111111111111111111111111112";
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -100,4 +106,22 @@ export async function getMintFlags(mints: string[]): Promise<Map<string, MintFla
     });
   }
   return out;
+}
+
+const decimalsCache = new Map<string, number>();
+
+/** Decimals of a token mint, or null when Solana can't be read right now. */
+export async function getTokenDecimals(mint: string): Promise<number | null> {
+  if (mint === WSOL) return 9;
+  const hit = decimalsCache.get(mint);
+  if (hit !== undefined) return hit;
+  try {
+    const res = await rpc<{ value?: { decimals?: number } }>("getTokenSupply", [mint]);
+    const d = res.value?.decimals;
+    if (typeof d !== "number") return null;
+    decimalsCache.set(mint, d);
+    return d;
+  } catch {
+    return null;
+  }
 }

@@ -5,6 +5,7 @@ import { useWallets } from "@/lib/useWallets";
 import { formatUsd, isSolanaAddress, type Holding, type Summary } from "@/lib/sellable";
 import { APP_NAME } from "@/lib/brand";
 import { phantomBrowseLink } from "@/lib/links";
+import { EXAMPLES } from "@/lib/examples";
 import Row from "./Row";
 
 interface ScanResult {
@@ -18,13 +19,6 @@ interface ScanResult {
   dataMode: "keyed" | "demo" | "keyless";
   asOf: string;
 }
-
-// Public mainnet wallets found among recent buyers in small trending pools (last picked 12 Dec 2026).
-// Their balances move, so re-check them before quoting any figure. See docs/examples.md.
-const EXAMPLES = [
-  { label: "Example: a trading wallet", address: "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT" },
-  { label: "Example: a price with no market behind it", address: "31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX" },
-];
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 

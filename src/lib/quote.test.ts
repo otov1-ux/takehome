@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toRawAmount, usdcToUsd } from "./quote.ts";
+import { isNoRoute, toRawAmount, usdcToUsd } from "./quote.ts";
 
 test("toRawAmount scales and rounds down", () => {
   assert.equal(toRawAmount(1.5, 9), "1500000000");
@@ -31,4 +31,15 @@ test("usdcToUsd", () => {
   assert.equal(usdcToUsd("-1"), null);
   assert.equal(usdcToUsd(null), null);
   assert.equal(usdcToUsd(""), null);
+});
+
+test("only Jupiter's own 'no quotes' answer counts as no buyer", () => {
+  assert.equal(isNoRoute(400, "Failed to get quotes"), true);
+  assert.equal(isNoRoute(400, "No routes found"), true);
+  assert.equal(isNoRoute(400, "inputMint or outputMint is not a valid token mint: 1111"), false);
+  assert.equal(isNoRoute(400, "amount exceeds max of 18446744073709551615"), false);
+  assert.equal(isNoRoute(401, "Failed to get quotes"), false, "a refused key is not a market statement");
+  assert.equal(isNoRoute(500, "Failed to get quotes"), false);
+  assert.equal(isNoRoute(400, undefined), false);
+  assert.equal(isNoRoute(400, { message: "Failed to get quotes" }), false);
 });

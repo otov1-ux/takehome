@@ -1,14 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { APP_NAME } from "@/lib/brand";
 
 const site = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  openGraph: { title: "Sellable", description: "How much of your Solana wallet could you actually sell?", type: "website" },
+  openGraph: { title: APP_NAME, description: "How much of your Solana wallet could you actually sell?", type: "website" },
   twitter: { card: "summary_large_image" },
-  title: "Sellable — what your Solana wallet is really worth",
-  description: "See the paper value of a Solana wallet next to what you could actually sell it for, using live liquidity data.",
+  title: `${APP_NAME}: how much of your Solana wallet could you actually sell?`,
+  description: "Paste a Solana wallet address and see its paper value next to an estimate of what the market could really pay today. Read-only.",
 };
 
 export const viewport: Viewport = { themeColor: "#0b0d10", width: "device-width", initialScale: 1 };

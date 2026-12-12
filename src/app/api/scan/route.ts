@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { COINGECKO_MODE, MAX_TOKENS, UpstreamError, getTokenMarkets } from "@/lib/coingecko";
+import { UpstreamError, coingeckoMode, getTokenMarkets, maxTokens } from "@/lib/coingecko";
 import { WSOL, getMintFlags, getWalletTokens } from "@/lib/solana";
+import { transferFeeShare } from "@/lib/mintinfo";
 import { assess, isSolanaAddress, summarize, type HoldingInput } from "@/lib/sellable";
 import { allow, clientIp } from "@/lib/ratelimit";
 
@@ -12,7 +13,10 @@ export async function GET(request: Request) {
   }
   const address = new URL(request.url).searchParams.get("address")?.trim() ?? "";
   if (!isSolanaAddress(address)) {
-    return NextResponse.json({ error: "That doesn't look like a Solana wallet address." }, { status: 400 });
+    return NextResponse.json(
+      { error: "That doesn't look like a Solana wallet address. It is 32 to 44 letters and numbers; in a wallet app, copy it from Receive." },
+      { status: 400 },
+    );
   }
 
   try {
@@ -22,9 +26,9 @@ export async function GET(request: Request) {
     wallet.balances.delete(WSOL);
     const solAmount = wallet.sol + wrappedSol;
     const allMints = [...wallet.balances.keys()];
-    const mints = allMints.slice(0, MAX_TOKENS - 1);
+    const mints = allMints.slice(0, maxTokens() - 1);
     const [{ markets, covered }, flags] = await Promise.all([getTokenMarkets([WSOL, ...mints]), getMintFlags(mints)]);
-    // Only tokens CoinGecko answered for are shown; the rest are counted, not guessed.
+    // Only tokens Coingecko answered for are shown; the rest are counted, not guessed.
     const shown = mints.filter((m) => covered.has(m));
 
     const inputs: HoldingInput[] = [];
@@ -46,17 +50,27 @@ export async function GET(request: Request) {
     for (const mint of shown) {
       const m = markets.get(mint);
       const f = flags.get(mint);
+      const amount = wallet.balances.get(mint) ?? 0;
+      const frozenAmount = wallet.frozen.get(mint) ?? 0;
       inputs.push({
         mint,
         symbol: m?.symbol ?? "Unknown",
         name: m?.name ?? "Unlisted token",
         image: m?.image ?? null,
-        amount: wallet.balances.get(mint) ?? 0,
+        amount,
         priceUsd: m?.priceUsd ?? null,
         liquidityUsd: m?.liquidityUsd ?? null,
         volume24hUsd: m?.volume24hUsd ?? null,
         freezable: f?.freezable ?? false,
         mintable: f?.mintable ?? false,
+        // Read from the chain, not guessed: these decide whether a sale can happen at all.
+        frozenShare: amount > 0 ? Math.min(frozenAmount / amount, 1) : 0,
+        transferFeeShare: f ? transferFeeShare(f, amount) : 0,
+        nonTransferable: f?.nonTransferable ?? false,
+        paused: f?.paused ?? false,
+        pausable: f?.pausable ?? false,
+        permanentDelegate: f?.permanentDelegate ?? false,
+        transferHook: f?.transferHook ?? false,
       });
     }
 
@@ -70,7 +84,7 @@ export async function GET(request: Request) {
         tokensShown: shown.length,
         emptyAccounts: wallet.emptyAccounts,
         nftLike: wallet.nftLike,
-        dataMode: COINGECKO_MODE,
+        dataMode: coingeckoMode(),
         asOf: new Date().toISOString(),
       },
       { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } },
@@ -83,6 +97,6 @@ export async function GET(request: Request) {
         { status: busy ? 429 : 502 },
       );
     }
-    return NextResponse.json({ error: "Something went wrong on our side." }, { status: 500 });
+    return NextResponse.json({ error: "Something went wrong on our side. Try again in a moment." }, { status: 500 });
   }
 }

@@ -1,5 +1,6 @@
 import Scanner from "@/components/Scanner";
 import { isSolanaAddress } from "@/lib/sellable";
+import { APP_NAME, TAGLINE } from "@/lib/brand";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ a?: string | string[] }> }) {
   // A shared link carries the wallet address as ?a=...
@@ -8,11 +9,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 py-10 sm:py-16">
-      <p className="text-sm font-semibold tracking-wide text-emerald-300">Sellable</p>
-      <h1 className="mt-3 text-3xl font-semibold leading-tight sm:text-5xl">How much of your wallet could you actually sell?</h1>
+      <p className="text-sm font-semibold tracking-wide text-emerald-300">{APP_NAME}</p>
+      <h1 className="mt-3 text-3xl font-semibold leading-tight sm:text-5xl">{TAGLINE}</h1>
       <p className="mt-4 max-w-xl text-base text-white/70">
-        Wallet apps value every token at its last price. For small tokens that number can be fiction. Paste a Solana address and see
-        what it shows on paper next to what the market could really pay.
+        A wallet&apos;s dollar total is usually last traded price × balance. For small tokens, a real sale can pay far less, or
+        nothing. Paste a Solana wallet address to see its paper value next to an estimate of what the market could really pay today.
       </p>
       <div className="mt-8">
         <Scanner initialAddress={initialAddress} />
@@ -28,16 +29,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           </li>
           <li>
             <p className="font-medium text-white">2. We look at each market</p>
-            <p className="mt-1">For every token: its price, how much liquidity sits behind it, and how much it actually trades.</p>
+            <p className="mt-1">
+              For each token, Coingecko API gives its price, how much of it sits in trading pools, and how much was traded in the last
+              24 hours.
+            </p>
           </li>
           <li>
-            <p className="font-medium text-white">3. You see what is real</p>
-            <p className="mt-1">Paper value next to what you could sell for, with a plain reason for every token.</p>
+            <p className="font-medium text-white">3. You see the gap</p>
+            <p className="mt-1">Paper value next to an estimate of what you could sell for, with a plain reason for each token.</p>
           </li>
         </ol>
       </section>
       <footer className="mt-auto pt-12 text-xs text-white/55">
-        Read-only. Sellable never asks for a signature and never holds funds. Early build for the Long Tail hackathon.
+        Read-only. {APP_NAME} never asks you to sign or approve a transaction and never holds funds. Built for the Long Tail hackathon.
       </footer>
     </main>
   );

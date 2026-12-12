@@ -21,7 +21,8 @@ type Env = Record<string, string | undefined>;
  * - COINGECKO_DEMO_API_KEY (free Demo plan): public API with a key, about 30 calls a minute.
  * - neither: keyless public endpoints, about 5 calls a minute per IP.
  * COINGECKO_BASE_URL points the app at a local mock for the test suite. It is ignored on Vercel
- * so a key can never be sent to another host from a deployment.
+ * so a key can never be sent to another host from a deployment. (COINGECKO_KEYLESS_BASE_URL does the
+ * same for the keyless fallback that is used when a key is refused; also test-only.)
  */
 export function resolveCoinGecko(env: Env): CgConfig {
   const pro = env.COINGECKO_API_KEY?.trim();

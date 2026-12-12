@@ -1,0 +1,32 @@
+import { NextResponse } from "next/server";
+import { UpstreamError, getTokenInfo } from "@/lib/coingecko";
+import { describeTokenInfo } from "@/lib/tokeninfo";
+import { isSolanaAddress } from "@/lib/sellable";
+import { allow, clientIp } from "@/lib/ratelimit";
+
+// Extra facts about one token, asked for when its row is opened:
+// who holds it, and whether Coingecko flags it as a honeypot.
+
+export const maxDuration = 20;
+
+export async function GET(request: Request) {
+  if (!allow(`token:${clientIp(request)}`, 30, 60_000)) {
+    return NextResponse.json({ ok: false, reason: "busy" }, { status: 429 });
+  }
+  const mint = new URL(request.url).searchParams.get("mint")?.trim() ?? "";
+  if (!isSolanaAddress(mint)) return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
+
+  try {
+    const info = await getTokenInfo(mint);
+    return NextResponse.json(
+      { ok: true, ...describeTokenInfo(info) },
+      { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=600" } },
+    );
+  } catch (e) {
+    if (e instanceof UpstreamError) {
+      if (e.status === 404) return NextResponse.json({ ok: true, warning: null, lines: [] }); // Coingecko doesn't list this token
+      return NextResponse.json({ ok: false, reason: e.status === 429 ? "busy" : "unavailable" }, { status: e.status === 429 ? 429 : 502 });
+    }
+    return NextResponse.json({ ok: false, reason: "unavailable" }, { status: 500 });
+  }
+}

@@ -32,6 +32,13 @@ function randomHolding(i: number): HoldingInput {
     volume24hUsd: maybe<number | null>(0.1, null, () => maybe(0.1, 0, () => mag(-2, 10))),
     freezable: rnd() < 0.2,
     mintable: rnd() < 0.2,
+    frozenShare: maybe<number | undefined>(0.85, undefined, () => maybe(0.5, 1, () => rnd())),
+    transferFeeShare: maybe<number | undefined>(0.85, undefined, () => rnd() * 0.3),
+    nonTransferable: rnd() < 0.02,
+    paused: rnd() < 0.02,
+    pausable: rnd() < 0.05,
+    permanentDelegate: rnd() < 0.05,
+    transferHook: rnd() < 0.05,
   };
 }
 
@@ -47,10 +54,17 @@ test(`assess: ${N} random holdings keep every invariant`, () => {
     assert.ok(Number.isFinite(h.sellableUsd) && h.sellableUsd >= 0, `sellable ${ctx}`);
     assert.ok(h.sellableUsd <= h.paperUsd, `never more than paper ${ctx}`);
     assert.ok(h.keepRatio >= 0 && h.keepRatio <= 1, `ratio ${ctx}`);
-    assert.equal(h.verdict === "none", h.sellableUsd === 0, `"none" exactly when nothing can be sold ${ctx}`);
-    if (h.verdict === "easy") assert.ok(h.keepRatio >= 0.98, `easy ${ctx}`);
-    if (h.verdict === "thin") assert.ok(h.keepRatio >= 0.8, `thin ${ctx}`);
-    if (h.verdict === "hard") assert.ok(h.keepRatio < 0.8, `hard ${ctx}`);
+    assert.equal(h.verdict === "none" || h.verdict === "blocked", h.sellableUsd === 0, `"none" or "blocked" exactly when nothing can be sold ${ctx}`);
+    const mustBlock = Boolean(input.nonTransferable) || Boolean(input.paused) || (input.frozenShare ?? 0) >= 0.999;
+    assert.equal(h.verdict === "blocked", mustBlock, `blocked exactly when the chain says so ${ctx}`);
+    if (h.advice !== null) assert.doesNotMatch(h.advice, BAD_TEXT, `${h.advice} ${ctx}`);
+    // Verdicts describe the market: what is kept of the part that can be offered (not frozen, after the token's fee).
+    const fee = Math.min(Math.max(input.transferFeeShare ?? 0, 0), 1);
+    const offered = h.paperUsd * (1 - Math.min(Math.max(input.frozenShare ?? 0, 0), 1)) * (1 - fee);
+    const marketKeep = offered > 0 ? h.sellableUsd / offered : 0;
+    if (h.verdict === "easy") assert.ok(marketKeep >= 0.98 && fee < 0.2, `easy ${ctx}`);
+    if (h.verdict === "thin") assert.ok(marketKeep >= 0.8 && fee < 0.2, `thin ${ctx}`);
+    if (h.verdict === "hard") assert.ok(marketKeep < 0.8 || fee >= 0.2, `hard ${ctx}`);
     if (h.liquidityUsd !== null && h.liquidityUsd >= 1) assert.ok(h.sellableUsd <= h.liquidityUsd / IMPACT_K + 1e-9, `pool bound ${ctx}`);
     assert.ok(h.reasons.length >= 1, `has a reason ${ctx}`);
     for (const r of h.reasons) assert.doesNotMatch(r, BAD_TEXT, `${r} ${ctx}`);
@@ -103,6 +117,6 @@ test("summarize: totals match the rows for random wallets", () => {
     assert.ok(Math.abs(s.sellableUsd - sell) <= 1e-6 * Math.max(1, sell));
     assert.ok(s.sellableUsd <= s.paperUsd * (1 + 1e-12));
     assert.ok(s.keepRatio >= 0 && s.keepRatio <= 1);
-    assert.equal(s.counts.easy + s.counts.thin + s.counts.hard + s.counts.none, rows.length);
+    assert.equal(s.counts.easy + s.counts.thin + s.counts.hard + s.counts.none + s.counts.blocked, rows.length);
   }
 });

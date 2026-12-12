@@ -10,10 +10,14 @@ const STEPS = [0.25, 0.5, 1];
 export default function SellSize({ h }: { h: Holding }) {
   const [share, setShare] = useState(1);
   const [quote, setQuote] = useState<{ share: number; state: "loading" | "done"; result?: QuoteResult } | null>(null);
-  if (h.paperUsd <= 0) return null;
+  // Nothing to size up when there is no price, or when the chain itself stops a sale.
+  if (h.paperUsd <= 0 || h.verdict === "blocked") return null;
 
-  const paper = h.paperUsd * share;
-  const out = estimateSellable(paper, h.liquidityUsd);
+  // Only the part of the balance that isn't frozen can be sold, and the token's own transfer fee comes off it.
+  const free = 1 - (h.frozenShare ?? 0);
+  const afterFee = 1 - (h.transferFeeShare ?? 0);
+  const paper = h.paperUsd * free * share;
+  const out = estimateSellable(paper * afterFee, h.liquidityUsd);
   const lost = Math.max(paper - out, 0);
   const current = quote && quote.share === share ? quote : null;
 
@@ -21,10 +25,10 @@ export default function SellSize({ h }: { h: Holding }) {
     setQuote({ share, state: "loading" });
     let result: QuoteResult;
     try {
-      const res = await fetch(`/api/quote?mint=${h.mint}&amount=${h.amount * share}`);
+      const res = await fetch(`/api/quote?mint=${h.mint}&amount=${h.amount * free * share}`);
       result = (await res.json()) as QuoteResult;
     } catch {
-      result = { ok: false, reason: "Couldn't reach the quote service." };
+      result = { ok: false, reason: "Couldn't get a live quote right now. That says nothing about this token. Try again in a moment." };
     }
     setQuote({ share, state: "done", result });
   }
@@ -47,7 +51,11 @@ export default function SellSize({ h }: { h: Holding }) {
       </div>
       <p className="mt-2 text-sm text-white/85">
         Estimate: about <span className="font-semibold tabular-nums">{formatUsd(out)}</span> for {formatUsd(paper)} on paper
-        {lost >= 0.01 ? `, roughly ${formatUsd(lost)} lost to price impact.` : ", almost nothing lost."}
+        {out === 0
+          ? ". Its trading pools hold almost nothing, so there is no one to sell this to."
+          : lost >= 0.01
+            ? `. Roughly ${formatUsd(lost)} is lost because a sale this size pushes the price down${afterFee < 1 ? " and the token takes its fee" : ""}.`
+            : ", almost nothing lost."}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" aria-live="polite">
         <button
@@ -61,11 +69,17 @@ export default function SellSize({ h }: { h: Holding }) {
         {current?.state === "done" && current.result?.ok && current.result.outUsd !== undefined && (
           <span className="text-white/85">
             Live quote: <span className="font-semibold tabular-nums">{formatUsd(current.result.outUsd)}</span>{" "}
-            <span className="text-xs text-white/50">via Jupiter, right now</span>
+            <span className="text-xs text-white/50">
+              {current.result.router === "none needed" ? "it is already dollars" : "via Jupiter, right now"}
+            </span>
           </span>
         )}
         {current?.state === "done" && !current.result?.ok && <span className="text-white/70">{current.result?.reason ?? "No quote."}</span>}
       </div>
+      <p className="mt-2 text-xs text-white/55">
+        A live quote asks Jupiter, a service that searches Solana&apos;s exchanges, what this amount would sell for right now. Nothing is
+        sold.
+      </p>
     </div>
   );
 }

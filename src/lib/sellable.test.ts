@@ -1,6 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IMPACT_K, assess, estimateSellable, formatAmount, formatPrice, formatUsd, isSolanaAddress, summarize, type HoldingInput } from "./sellable.ts";
+import {
+  IMPACT_K,
+  assess,
+  estimateSellable,
+  formatAmount,
+  formatPrice,
+  formatUsd,
+  isSolanaAddress,
+  pieceForFivePercent,
+  summarize,
+  type HoldingInput,
+} from "./sellable.ts";
 
 const base: HoldingInput = {
   mint: "So11111111111111111111111111111111111111112",
@@ -50,7 +61,8 @@ test("assess: no price means zero paper value and a plain reason", () => {
   const h = assess({ ...base, priceUsd: null });
   assert.equal(h.paperUsd, 0);
   assert.equal(h.sellableUsd, 0);
-  assert.match(h.reasons[0], /No market price/);
+  assert.match(h.reasons[0], /couldn't find a price/);
+  assert.equal(h.advice, null);
 });
 
 test("assess: authority flags become reasons, not verdicts", () => {
@@ -64,7 +76,7 @@ test("summarize adds up and counts", () => {
   const s = summarize([assess(base), assess({ ...base, liquidityUsd: 200 }), assess({ ...base, priceUsd: null })]);
   assert.equal(s.paperUsd, 200);
   assert.ok(s.sellableUsd > 157 && s.sellableUsd < 157.2);
-  assert.deepEqual(s.counts, { easy: 1, thin: 0, hard: 1, none: 1 });
+  assert.deepEqual(s.counts, { easy: 1, thin: 0, hard: 1, none: 1, blocked: 0 });
   assert.equal(summarize([]).keepRatio, 0);
 });
 
@@ -95,7 +107,8 @@ test("assess: a priced token with no liquidity keeps its paper value but is unse
   assert.equal(h.verdict, "none");
   assert.equal(h.paperUsd, 31_525);
   assert.equal(h.sellableUsd, 0);
-  assert.match(h.reasons[0], /no real liquidity/);
+  assert.match(h.reasons[0], /trading pools hold almost nothing/);
+  assert.match(h.advice ?? "", /Count it as \$0/);
 });
 
 test("formatPrice never uses exponent notation", () => {
@@ -123,12 +136,12 @@ test("formatUsd covers the ranges shown on screen", () => {
   assert.equal(formatUsd(5.337), "$5.34");
   assert.equal(formatUsd(878.05), "$878");
   assert.equal(formatUsd(99.5), "$99.50");
-  assert.equal(formatUsd(0), "$0.00");
+  assert.equal(formatUsd(0), "$0");
   assert.equal(formatUsd(2.2e-10), "$0.00");
 });
 
 test("issuer flags each add their own warning, and only their own", () => {
-  const freeze = "The issuer can freeze this token in your wallet.";
+  const freeze = "The issuer can freeze this token in your wallet, which would stop you moving or selling it.";
   const mint = "The issuer can still create more of this token.";
   const none = assess({ ...base }).reasons;
   assert.ok(!none.includes(freeze) && !none.includes(mint));
@@ -136,4 +149,76 @@ test("issuer flags each add their own warning, and only their own", () => {
   assert.ok(f.includes(freeze) && !f.includes(mint));
   const m = assess({ ...base, mintable: true }).reasons;
   assert.ok(m.includes(mint) && !m.includes(freeze));
+});
+
+test("a regulated dollar coin gets one calm line about its issuer, not three alarms", () => {
+  const usdc = { ...base, mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", freezable: true, mintable: true };
+  const h = assess(usdc);
+  assert.equal(h.verdict, "easy");
+  assert.equal(h.reasons.length, 2);
+  assert.match(h.reasons[1], /normal for a regulated dollar coin/);
+  assert.equal(assess({ ...usdc, freezable: false, mintable: false }).reasons.length, 1);
+});
+
+test("a token frozen in the wallet can't be sold, whatever its market looks like", () => {
+  const h = assess({ ...base, amount: 5000, frozenShare: 1, freezable: true });
+  assert.equal(h.verdict, "blocked");
+  assert.equal(h.paperUsd, 5000);
+  assert.equal(h.sellableUsd, 0);
+  assert.equal(h.keepRatio, 0);
+  assert.match(h.reasons[0], /frozen in this wallet/);
+  assert.equal(h.reasons.length, 1, "no second line saying it could be frozen");
+  assert.match(h.advice ?? "", /Don't pay anyone/);
+});
+
+test("a partly frozen balance sells only its free part", () => {
+  const h = assess({ ...base, frozenShare: 0.5 });
+  assert.ok(Math.abs(h.sellableUsd - estimateSellable(50, base.liquidityUsd)) < 1e-9);
+  assert.equal(h.verdict, "easy", "the verdict describes the market; the frozen part is its own line");
+  assert.ok(h.reasons.includes("50% of this balance is frozen in this wallet and can't be sold."));
+});
+
+test("non-transferable and paused tokens are blocked", () => {
+  const nt = assess({ ...base, nonTransferable: true });
+  assert.equal(nt.verdict, "blocked");
+  assert.equal(nt.sellableUsd, 0);
+  assert.match(nt.reasons[0], /can't be moved/);
+  const paused = assess({ ...base, paused: true, pausable: true });
+  assert.equal(paused.verdict, "blocked");
+  assert.match(paused.reasons[0], /paused all transfers/);
+  assert.ok(!paused.reasons.some((r) => r.includes("can pause")), "no 'could pause' line when it is paused");
+  // Blocked wins even without a price.
+  assert.equal(assess({ ...base, priceUsd: null, nonTransferable: true }).verdict, "blocked");
+});
+
+test("a transfer fee comes off the sellable value and is spelled out", () => {
+  const h = assess({ ...base, transferFeeShare: 0.05 });
+  assert.ok(Math.abs(h.sellableUsd - estimateSellable(95, base.liquidityUsd)) < 1e-9);
+  assert.equal(h.verdict, "easy", "a deep market stays easy; the fee is its own line and is off the number");
+  assert.match(h.reasons[0], /Deep market/);
+  assert.ok(h.reasons.includes("This token takes 5% of every transfer, including your sale."));
+  assert.ok(assess({ ...base, transferFeeShare: 0.0025 }).reasons.includes("This token takes 0.25% of every transfer, including your sale."));
+  assert.equal(assess({ ...base, transferFeeShare: 0.5 }).verdict, "hard");
+  // Junk values are ignored or clamped, never NaN.
+  for (const bad of [NaN, -1, Infinity]) assert.ok(Number.isFinite(assess({ ...base, transferFeeShare: bad }).sellableUsd));
+  assert.equal(assess({ ...base, transferFeeShare: 7 }).sellableUsd, 0);
+});
+
+test("other Token-2022 powers are warnings, not verdicts", () => {
+  const h = assess({ ...base, permanentDelegate: true, transferHook: true, pausable: true });
+  assert.equal(h.verdict, "easy");
+  assert.ok(h.reasons.some((r) => r.includes("move or destroy")));
+  assert.ok(h.reasons.some((r) => r.includes("extra code")));
+  assert.ok(h.reasons.some((r) => r.includes("can pause")));
+});
+
+test("thin and hard markets say how big a sale stays near a 5% loss", () => {
+  const h = assess({ ...base, amount: 4500, liquidityUsd: 6000 });
+  assert.equal(h.verdict, "hard");
+  const piece = pieceForFivePercent(6000);
+  assert.ok(Math.abs(estimateSellable(piece, 6000) / piece - 0.95) < 1e-9, "the piece really loses 5% under the model");
+  assert.match(h.advice ?? "", /about \$211 at a time/);
+  // No such line when the whole holding is already smaller than that piece, or the market is deep.
+  assert.equal(assess({ ...base, amount: 100, liquidityUsd: 3000 }).advice, null);
+  assert.equal(assess(base).advice, null);
 });

@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { APP_NAME } from "@/lib/brand";
 
 export const size = { width: 64, height: 64 };
 export const contentType = "image/png";
@@ -20,7 +21,7 @@ export default function Icon() {
           borderRadius: 14,
         }}
       >
-        S
+        {APP_NAME.charAt(0)}
       </div>
     ),
     size,

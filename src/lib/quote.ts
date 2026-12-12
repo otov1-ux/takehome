@@ -20,6 +20,15 @@ export function usdcToUsd(rawOut: string | number | undefined | null): number | 
   return n / 10 ** USDC_DECIMALS;
 }
 
+/**
+ * Did Jupiter say "no market will take this"? It answers HTTP 400 with
+ * {"error": "Failed to get quotes"} in that case. Other 400s (bad mint, amount too large)
+ * and every other failure are not statements about the market.
+ */
+export function isNoRoute(status: number, error: unknown): boolean {
+  return status === 400 && typeof error === "string" && /failed to get quotes|no routes? found|could not find any route/i.test(error);
+}
+
 export interface QuoteResult {
   ok: boolean;
   /** Dollars a live route would pay right now for this amount. */

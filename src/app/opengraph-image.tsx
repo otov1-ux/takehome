@@ -1,7 +1,8 @@
 import { ImageResponse } from "next/og";
+import { APP_NAME } from "@/lib/brand";
 
 // Link preview card. Static on purpose: it states the idea, not a live number.
-export const alt = "Sellable: how much of your Solana wallet could you actually sell?";
+export const alt = `${APP_NAME}: how much of your Solana wallet could you actually sell?`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -21,7 +22,7 @@ export default function OpengraphImage() {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", fontSize: 34, fontWeight: 600, color: "#6ee7b7" }}>Sellable</div>
+          <div style={{ display: "flex", fontSize: 34, fontWeight: 600, color: "#6ee7b7" }}>{APP_NAME}</div>
           <div style={{ display: "flex", fontSize: 24, color: "#9aa0a6" }}>Data by Coingecko API</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column" }}>
@@ -32,11 +33,11 @@ export default function OpengraphImage() {
           <div style={{ display: "flex", gap: 64 }}>
             <div style={{ display: "flex", flexDirection: "column" }}>
               <div style={{ display: "flex", fontSize: 26, color: "#9aa0a6" }}>Paper value</div>
-              <div style={{ display: "flex", fontSize: 40, fontWeight: 600 }}>what it shows</div>
+              <div style={{ display: "flex", fontSize: 40, fontWeight: 600 }}>last price × balance</div>
             </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", fontSize: 26, color: "#9aa0a6" }}>Sellable now</div>
-              <div style={{ display: "flex", fontSize: 40, fontWeight: 600, color: "#6ee7b7" }}>what the market pays</div>
+              <div style={{ display: "flex", fontSize: 26, color: "#9aa0a6" }}>Sellable now (est.)</div>
+              <div style={{ display: "flex", fontSize: 40, fontWeight: 600, color: "#6ee7b7" }}>what the market could pay</div>
             </div>
           </div>
         </div>

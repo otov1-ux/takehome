@@ -1,5 +1,6 @@
 import "server-only";
 import { UpstreamError } from "./coingecko";
+import { NO_FLAGS, parseMintInfo, type MintFlags } from "./mintinfo";
 
 // Read-only Solana mainnet access over JSON-RPC. No keys in the client: any
 // keyed RPC URL lives in SOLANA_RPC_URL on the server.
@@ -51,20 +52,24 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
     if (Date.now() - started > 6000) break;
     await pause(500);
   }
-  throw new UpstreamError("solana", lastStatus, "Could not read this wallet from Solana right now.");
+  throw new UpstreamError("solana", lastStatus, "Could not read this wallet from Solana right now. Try again in a moment.");
 }
 
 export interface WalletTokens {
   sol: number;
   /** mint -> ui amount, fungible tokens with a balance only */
   balances: Map<string, number>;
+  /** mint -> ui amount held in token accounts that are frozen on-chain */
+  frozen: Map<string, number>;
   emptyAccounts: number;
   nftLike: number;
 }
 
 interface ParsedTokenAccounts {
   value: {
-    account: { data: { parsed?: { info?: { mint?: string; tokenAmount?: { uiAmount?: number | null; decimals?: number; amount?: string } } } } };
+    account: {
+      data: { parsed?: { info?: { mint?: string; state?: string; tokenAmount?: { uiAmount?: number | null; decimals?: number; amount?: string } } } };
+    };
   }[];
 }
 
@@ -75,6 +80,7 @@ export async function getWalletTokens(owner: string): Promise<WalletTokens> {
     rpc<ParsedTokenAccounts>("getTokenAccountsByOwner", [owner, { programId: TOKEN_2022_PROGRAM }, { encoding: "jsonParsed" }]),
   ]);
   const balances = new Map<string, number>();
+  const frozen = new Map<string, number>();
   let emptyAccounts = 0;
   let nftLike = 0;
   for (const acc of [...a.value, ...b.value]) {
@@ -92,34 +98,39 @@ export async function getWalletTokens(owner: string): Promise<WalletTokens> {
       continue;
     }
     balances.set(mint, (balances.get(mint) ?? 0) + ui);
+    // A frozen token account can't send its tokens anywhere, so they can't be sold.
+    if (info?.state === "frozen") frozen.set(mint, (frozen.get(mint) ?? 0) + ui);
   }
-  return { sol: bal.value / 1e9, balances, emptyAccounts, nftLike };
-}
-
-export interface MintFlags {
-  freezable: boolean;
-  mintable: boolean;
+  return { sol: bal.value / 1e9, balances, frozen, emptyAccounts, nftLike };
 }
 
 interface ParsedMints {
-  value: ({ data: { parsed?: { info?: { mintAuthority?: string | null; freezeAuthority?: string | null } } } } | null)[];
+  value: ({ data: { parsed?: { info?: unknown } } } | null)[];
 }
 
-/** Who can still freeze or mint each token, read straight from the mint accounts. */
+const decimalsCache = new Map<string, number>();
+function rememberDecimals(mint: string, decimals: number) {
+  if (decimalsCache.size >= 5000) decimalsCache.clear();
+  decimalsCache.set(mint, decimals);
+}
+
+/**
+ * Each token's on-chain settings, read straight from the mint accounts: who can still
+ * freeze or mint it, and the Token-2022 settings that can stop or tax a sale.
+ */
 export async function getMintFlags(mints: string[]): Promise<Map<string, MintFlags>> {
   const out = new Map<string, MintFlags>();
   for (let i = 0; i < mints.length; i += 100) {
     const chunk = mints.slice(i, i + 100);
     const res = await rpc<ParsedMints>("getMultipleAccounts", [chunk, { encoding: "jsonParsed" }]);
     res.value.forEach((acc, j) => {
-      const info = acc?.data.parsed?.info;
-      out.set(chunk[j], { freezable: Boolean(info?.freezeAuthority), mintable: Boolean(info?.mintAuthority) });
+      const flags = acc ? parseMintInfo(acc.data.parsed?.info) : { ...NO_FLAGS };
+      out.set(chunk[j], flags);
+      if (flags.decimals !== null) rememberDecimals(chunk[j], flags.decimals);
     });
   }
   return out;
 }
-
-const decimalsCache = new Map<string, number>();
 
 /** Decimals of a token mint, or null when Solana can't be read right now. */
 export async function getTokenDecimals(mint: string): Promise<number | null> {
@@ -130,7 +141,7 @@ export async function getTokenDecimals(mint: string): Promise<number | null> {
     const res = await rpc<{ value?: { decimals?: number } }>("getTokenSupply", [mint]);
     const d = res.value?.decimals;
     if (typeof d !== "number") return null;
-    decimalsCache.set(mint, d);
+    rememberDecimals(mint, d);
     return d;
   } catch {
     return null;

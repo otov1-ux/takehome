@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useWallets } from "@/lib/useWallets";
 import { formatUsd, isSolanaAddress, type Holding, type Summary } from "@/lib/sellable";
+import { APP_NAME } from "@/lib/brand";
 import Row from "./Row";
 
 interface ScanResult {
@@ -20,8 +21,8 @@ interface ScanResult {
 // Public mainnet wallets found among recent buyers in small trending pools (last picked 12 Dec 2026).
 // Their balances move, so re-check them before quoting any figure. See docs/examples.md.
 const EXAMPLES = [
-  { label: "Example: active trader", address: "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT" },
-  { label: "Example: a token with a fake price", address: "31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX" },
+  { label: "Example: a trading wallet", address: "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT" },
+  { label: "Example: a price with no market behind it", address: "31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX" },
 ];
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -30,9 +31,14 @@ function headline(s: Summary): string {
   if (s.paperUsd === 0) return "Nothing in this wallet has a market price right now.";
   const pct = Math.round(s.keepRatio * 100);
   const gap = s.paperUsd - s.sellableUsd;
-  const dead = s.counts.none > 0 ? ` ${s.counts.none} token${s.counts.none === 1 ? " has" : "s have"} no market at all.` : "";
-  if (pct >= 99) return `Nearly all of the priced value here could be sold at today's prices.${dead}`;
-  return `About ${pct}% of what this wallet shows could be sold today. Roughly ${formatUsd(gap)} of it is not really there: the markets are too thin, or missing.${dead}`;
+  const none = s.counts.none;
+  const blocked = s.counts.blocked;
+  const notes =
+    (none > 0 ? ` ${none} token${none === 1 ? " has" : "s have"} no price, or no market behind ${none === 1 ? "its" : "their"} price.` : "") +
+    (blocked > 0 ? ` ${blocked} token${blocked === 1 ? "" : "s"} can't be sold at all: frozen in this wallet, or built not to move.` : "");
+  if (pct >= 99) return `Nearly all of this wallet's paper value could be sold at today's prices.${notes}`;
+  const share = pct < 1 ? "Less than 1%" : `About ${pct}%`;
+  return `${share} of this wallet's paper value could be sold today. Selling everything at once would lose roughly ${formatUsd(gap)}: some markets are too thin, or missing.${notes}`;
 }
 
 export default function Scanner({ initialAddress = "" }: { initialAddress?: string }) {
@@ -71,7 +77,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
     const a = addr.trim();
     if (!isSolanaAddress(a)) {
       setState("error");
-      setError("That doesn't look like a Solana wallet address.");
+      setError("That doesn't look like a Solana wallet address. It is 32 to 44 letters and numbers; in a wallet app, copy it from Receive.");
       return;
     }
     const id = ++runId.current; // a newer check makes older answers irrelevant
@@ -94,7 +100,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
         else message = (json as { error?: string } | null)?.error ?? "Something went wrong. Try again in a moment.";
       }
     } catch {
-      message = "Couldn't reach Sellable. Check your connection and try again.";
+      message = `Couldn't reach ${APP_NAME}. Check your connection and try again.`;
     }
     if (id !== runId.current) return;
     if (data) {
@@ -196,8 +202,11 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
             {ex.label}
           </button>
         ))}
-        {wallets.length === 0 && <span>No wallet needed: any public address works.</span>}
       </div>
+      <p className="mt-2 text-xs text-white/60">
+        No wallet needed. Any public Solana address works; in a wallet app, yours is under Receive. The examples are real public
+        wallets, chosen because they show the gap clearly.
+      </p>
 
       <p className="sr-only" role="status">
         {announcement}
@@ -236,20 +245,25 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
               <div>
                 <p className="text-sm text-white/60">Paper value</p>
                 <p className="text-2xl font-semibold tabular-nums sm:text-3xl">{formatUsd(s.paperUsd)}</p>
+                <p className="text-xs text-white/55">last price × balance</p>
               </div>
               <div>
                 <p className="text-sm text-white/60">Sellable now (est.)</p>
                 <p className="text-2xl font-semibold tabular-nums text-emerald-300 sm:text-3xl">{formatUsd(s.sellableUsd)}</p>
+                <p className="text-xs text-white/55">if sold today, all at once</p>
               </div>
             </div>
             <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10" aria-hidden>
               <div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} />
             </div>
             <p className="mt-3 text-sm text-white/75">{headline(s)}</p>
+            <p className="mt-3 text-sm text-white/75">
+              Prices, pool reserves and 24-hour volume: <Credit keyless={result.dataMode === "keyless"} />
+            </p>
             {capped > 0 && (
               <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
                 This wallet holds {result.tokensFound.toLocaleString("en-US")} tokens and {result.tokensShown.toLocaleString("en-US")} could be
-                priced in this check, so both totals may be too low.
+                checked this time, so both totals may be too low. The tokens left out may include large ones.
               </p>
             )}
             {manualLink && (
@@ -265,7 +279,9 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
             )}
           </div>
 
-          {result.holdings.length === 0 && <p className="mt-4 text-sm text-white/60">This wallet holds no tokens.</p>}
+          {result.holdings.length === 0 && (
+            <p className="mt-4 text-sm text-white/60">No SOL or tokens found in this wallet. NFTs are not counted.</p>
+          )}
 
           {live.length > 0 && (
             <ul className="mt-4 space-y-2">
@@ -291,30 +307,59 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
           <details className="mt-4 text-xs text-white/60">
             <summary className="cursor-pointer py-1">How is &quot;sellable&quot; worked out?</summary>
             <p className="mt-2">
-              For each token we take its total pool liquidity and estimate how far the price would fall if this wallet sold everything at
-              once. The model is tuned against live swap quotes to err on the cautious side. A token that traded less in 24 hours than the
-              wallet holds is marked thin whatever its pool size. It is an estimate, not a quote: open a token and use &quot;Check a live
-              quote&quot; to compare.
+              For each token we look at how much of it sits in its trading pools and estimate how far the price would fall if this wallet
+              sold everything at once. The estimate is tuned against live quotes to lean cautious; it can still be wrong. A token that
+              looks easy to sell but traded less in the last 24 hours than the wallet holds is marked Thin market. A token that is
+              frozen in the wallet, or built so it can&apos;t be moved, counts as $0. To compare the estimate with a real offer, open a
+              token and tap &quot;Check a live quote&quot;.
             </p>
           </details>
 
-          <p className="mt-3 text-xs text-white/50">
-            Sellable value is an estimate from each token&apos;s pool liquidity, not a quote. Balances read from Solana mainnet at{" "}
-            {new Date(result.asOf).toLocaleTimeString()}.
+          <p className="mt-3 text-xs text-white/55">
+            Sellable value is an estimate worked out from the size of each token&apos;s markets. It is not a live quote. Balances read
+            from Solana at {new Date(result.asOf).toLocaleTimeString()}.
+            {result.emptyAccounts > 0 &&
+              ` This wallet also has ${result.emptyAccounts.toLocaleString("en-US")} empty token account${result.emptyAccounts === 1 ? "" : "s"}; closing ${result.emptyAccounts === 1 ? "it" : "them"} would return about ${(result.emptyAccounts * 0.002).toFixed(3)} SOL of rent.`}
+            {result.nftLike > 0 && ` ${result.nftLike.toLocaleString("en-US")} NFT-like token${result.nftLike === 1 ? " is" : "s are"} not counted.`}
           </p>
         </section>
       )}
 
-      <p className="mt-8 text-xs text-white/60">
-        <a
-          href="https://www.coingecko.com/en/api"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-block py-1 underline underline-offset-2"
-        >
-          Data by Coingecko API
-        </a>
-      </p>
+      {state !== "done" && (
+        <p className="mt-8 text-sm text-white/70">
+          <Credit keyless={false} />
+        </p>
+      )}
     </div>
+  );
+}
+
+/**
+ * The data credit. With a key the data comes from Coingecko's API hosts. Without one it comes from
+ * Coingecko's keyless onchain API, which is served by GeckoTerminal, so both are named.
+ */
+function Credit({ keyless }: { keyless: boolean }) {
+  const link = "inline-block py-0.5 underline underline-offset-2";
+  return (
+    <>
+      <a
+        href={`https://www.coingecko.com/en/api/?utm_source=${APP_NAME.toLowerCase()}&utm_medium=referral`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={link}
+      >
+        Data by Coingecko API
+      </a>
+      {keyless && (
+        <>
+          {" "}
+          (keyless onchain API,{" "}
+          <a href="https://www.geckoterminal.com" target="_blank" rel="noopener noreferrer" className={link}>
+            on-chain data provided by GeckoTerminal
+          </a>
+          )
+        </>
+      )}
+    </>
   );
 }

@@ -15,13 +15,17 @@ Built for the Long Tail hackathon by Coingecko API and Superteam, Consumer Apps 
 
 ## Screenshots
 
-[To be retaken from the public build before submission, with the data credit in frame. The three images below are from the 8 Dec build: labels and some numbers have changed since.]
+Taken from the deployed app on 12 Dec 2026, running without an API key. The wallets are the three example buttons: real public wallets, so their numbers move.
 
-| A price with no market behind it | Estimate next to a live quote | A live quote that finds no buyer |
-|---|---|---|
-| ![Wallet showing a large paper value and a few dollars sellable](docs/screenshots/fake-price-wallet.jpg) | ![A Thin market token with the estimate and a live quote](docs/screenshots/live-quote.jpg) | ![Live quote check finding no buyer for a token with a price and no market behind it](docs/screenshots/no-route.jpg) |
+| A price with no market behind it | A live quote that finds no buyer |
+|---|---|
+| ![A wallet with $32,572 on paper and about $90 sellable. Live quotes for its five largest holdings add up to $80.50](docs/screenshots/no-market-wallet.jpg) | ![The largest token in that wallet, opened: the reasons, who holds it, and a live Jupiter check that finds no buyer](docs/screenshots/no-buyer-live-quote.jpg) |
 
-Prices, pool reserves and 24-hour volume in these screenshots: [Data by Coingecko API](https://www.coingecko.com/en/api/). Live quotes: Jupiter.
+| A big position in a small market | A token frozen in the wallet |
+|---|---|
+| ![A wallet with $11,252 on paper and an estimate of $8,177. Live quotes for its three largest holdings add up to $8,380](docs/screenshots/big-position-live-check.jpg) | ![A token marked Can't sell because it is frozen in the wallet, with the powers its issuer keeps](docs/screenshots/frozen-token.jpg) |
+
+Prices, pool reserves and 24-hour volume in these screenshots: [Data by Coingecko API](https://www.coingecko.com/en/api/) (keyless onchain API, on-chain data provided by [GeckoTerminal](https://www.geckoterminal.com)). Live quotes: Jupiter.
 
 ## What works today
 

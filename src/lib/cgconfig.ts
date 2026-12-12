@@ -1,4 +1,4 @@
-// Which CoinGecko tier the server talks to. Pure, so it can be unit-tested.
+// Which Coingecko tier the server talks to. Pure, so it can be unit-tested.
 // Keys are read on the server only and never reach the browser.
 
 export type CgMode = "keyed" | "demo" | "keyless";

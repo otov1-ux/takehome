@@ -36,4 +36,6 @@ export interface QuoteResult {
   router?: string;
   /** Plain-language reason when ok is false. */
   reason?: string;
+  /** True only when Jupiter itself said no market would take the amount: a statement about the token, not a failure. */
+  noBuyer?: boolean;
 }

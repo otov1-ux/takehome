@@ -74,7 +74,11 @@ export async function GET(request: Request) {
   // Jupiter answers 400 with "Failed to get quotes" when no market will take the amount (checked live, 12 Dec 2026).
   // Only that is reported as "no buyer". A refused key, a server error or an unreadable answer says nothing about the token.
   if (isNoRoute(res.status, json.error)) {
-    const body: QuoteResult = { ok: false, reason: "No buyer found: Jupiter could not find a market that would take this amount right now." };
+    const body: QuoteResult = {
+      ok: false,
+      noBuyer: true,
+      reason: "No buyer found: Jupiter could not find a market that would take this amount right now.",
+    };
     remember(key, body);
     return reply(body);
   }

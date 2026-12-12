@@ -11,21 +11,26 @@ const GAP_MS = 2200;
 interface Progress {
   state: "idle" | "running" | "done";
   asked: number;
-  quoted: number;
+  /** Holdings Jupiter answered for: a quote, or a plain "no buyer". */
+  answered: number;
+  /** Of those, how many found no buyer. They count as $0. */
+  noBuyer: number;
   quoteUsd: number;
   estimateUsd: number;
   paperUsd: number;
 }
 
-const START: Progress = { state: "idle", asked: 0, quoted: 0, quoteUsd: 0, estimateUsd: 0, paperUsd: 0 };
+const START: Progress = { state: "idle", asked: 0, answered: 0, noBuyer: 0, quoteUsd: 0, estimateUsd: 0, paperUsd: 0 };
 
 /**
  * One tap to check the estimate for the wallet as a whole: asks Jupiter for a live quote on each of
- * the largest holdings that have a market, and puts the total next to the estimate for the same holdings.
+ * the largest holdings and puts the total next to their paper value and the estimate for the same holdings.
  * `holdings` must be sorted largest first.
  */
 export default function LargestCheck({ holdings }: { holdings: Holding[] }) {
-  const targets = holdings.filter((h) => (h.verdict === "easy" || h.verdict === "thin" || h.verdict === "hard") && h.paperUsd >= 1).slice(0, MAX);
+  // Everything with a paper value is fair game, including tokens the estimate puts at $0: a live "no buyer"
+  // is the point there. Tokens the chain itself blocks are left out, because a quote can't see that.
+  const targets = holdings.filter((h) => h.paperUsd >= 1 && h.verdict !== "blocked").slice(0, MAX);
   const [p, setP] = useState<Progress>(START);
   const runId = useRef(0);
   if (targets.length < 2) return null; // with one holding, the button on its own row does the same job
@@ -45,9 +50,11 @@ export default function LargestCheck({ holdings }: { holdings: Holding[] }) {
       }
       if (id !== runId.current) return;
       next.asked = i + 1;
-      if (result?.ok && result.outUsd !== undefined) {
-        next.quoted += 1;
-        next.quoteUsd += result.outUsd;
+      const quoted = result?.ok && result.outUsd !== undefined;
+      if (quoted || result?.noBuyer) {
+        next.answered += 1;
+        if (!quoted) next.noBuyer += 1;
+        next.quoteUsd += quoted ? (result?.outUsd ?? 0) : 0;
         next.estimateUsd += h.sellableUsd;
         next.paperUsd += h.paperUsd;
       }
@@ -57,7 +64,7 @@ export default function LargestCheck({ holdings }: { holdings: Holding[] }) {
     }
   }
 
-  const missed = p.asked - p.quoted;
+  const missed = p.asked - p.answered;
   return (
     <div className="mt-3 text-sm" aria-live="polite">
       {p.state !== "running" && (
@@ -74,15 +81,16 @@ export default function LargestCheck({ holdings }: { holdings: Holding[] }) {
           Asking Jupiter for live quotes: {p.asked} of {targets.length} done…
         </p>
       )}
-      {p.state === "done" && p.quoted > 0 && (
+      {p.state === "done" && p.answered > 0 && (
         <p className="mt-2 text-white/85">
-          Live quotes for {missed > 0 ? `${p.quoted} of the ${p.asked}` : `the ${p.quoted}`} largest holdings add up to{" "}
-          <span className="font-semibold tabular-nums">{formatUsd(p.quoteUsd)}</span>. The estimate for the same {missed > 0 ? p.quoted : "holdings"} is{" "}
-          <span className="font-semibold tabular-nums">{formatUsd(p.estimateUsd)}</span>, on a paper value of {formatUsd(p.paperUsd)}.
+          Live quotes for {missed > 0 ? `${p.answered} of the ${p.asked}` : `the ${p.answered}`} largest holdings add up to{" "}
+          <span className="font-semibold tabular-nums">{formatUsd(p.quoteUsd)}</span>, against a paper value of {formatUsd(p.paperUsd)}. The
+          estimate for the same {missed > 0 ? p.answered : "holdings"} is <span className="font-semibold tabular-nums">{formatUsd(p.estimateUsd)}</span>.
+          {p.noBuyer > 0 && ` Jupiter found no buyer for ${p.noBuyer} of them, counted as $0.`}
           {missed > 0 && ` ${missed} could not be quoted right now.`}
         </p>
       )}
-      {p.state === "done" && p.quoted === 0 && (
+      {p.state === "done" && p.answered === 0 && (
         <p className="mt-2 text-white/75">Couldn&apos;t get live quotes right now. That says nothing about these tokens. Try again in a moment.</p>
       )}
     </div>

@@ -207,9 +207,17 @@ test("a transfer fee comes off the sellable value and is spelled out", () => {
 test("other Token-2022 powers are warnings, not verdicts", () => {
   const h = assess({ ...base, permanentDelegate: true, transferHook: true, pausable: true });
   assert.equal(h.verdict, "easy");
-  assert.ok(h.reasons.some((r) => r.includes("move or destroy")));
+  assert.ok(h.reasons.includes("Its issuer keeps control over it: it can move or destroy it in any wallet and pause all transfers of it."));
   assert.ok(h.reasons.some((r) => r.includes("extra code")));
-  assert.ok(h.reasons.some((r) => r.includes("can pause")));
+  assert.equal(h.reasons.length, 3, "market line, one line for the issuer's powers, one for the hook");
+  // Four powers still make one sentence (a tokenized stock, as seen on mainnet).
+  const stock = assess({ ...base, freezable: true, mintable: true, permanentDelegate: true, pausable: true });
+  assert.deepEqual(stock.reasons.slice(1), [
+    "Its issuer keeps control over it: it can freeze it in your wallet, create more of it, move or destroy it in any wallet and pause all transfers of it.",
+  ]);
+  // A single power keeps its own fuller sentence.
+  assert.deepEqual(assess({ ...base, pausable: true }).reasons.slice(1), ["Its issuer can pause all transfers of this token."]);
+  assert.deepEqual(assess({ ...base, permanentDelegate: true }).reasons.slice(1), ["A fixed party can move or destroy this token in any wallet, including yours."]);
 });
 
 test("thin and hard markets say how big a sale stays near a 5% loss", () => {

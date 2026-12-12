@@ -29,8 +29,9 @@ Prices, pool reserves and 24-hour volume in these screenshots: [Data by Coingeck
 - Tokens the chain itself stops from being sold (frozen account, paused or non-transferable Token-2022 token) are marked Can't sell and count as $0. Transfer fees are taken off. Other issuer powers (freeze, mint, permanent delegate, transfer hook, pause) are listed as warnings.
 - Open a token to see who holds it (number of holders, share held by the ten largest) and whether Coingecko flags it as a honeypot.
 - "If you sold this much of it at once": 25%, 50% or All, and a live quote on request to check the estimate against.
+- One tap checks the largest holdings against live Jupiter quotes and puts their total next to the estimate for the same holdings.
 - Shareable links: `/?a=<address>` opens straight to that wallet's result.
-- Wallet connect through Wallet Standard is implemented (it reads the public address only). It has not yet been run with a real wallet.
+- Wallet connect through Wallet Standard is implemented (it reads the public address only). It has not yet been run with a real wallet. On phones, where browsers have no wallet extensions, an "Open in Phantom to connect" link opens the app inside Phantom's own browser (Phantom's documented browse deeplink); that has not been tried on a phone yet either.
 
 ## How Coingecko API is used
 
@@ -77,6 +78,8 @@ Checked against live Jupiter quotes on 8 Dec 2026, three ways. Tables and limits
 - 11 real holdings in one wallet, each under 6% of its token's pooled reserve: the estimate was within about 5% of the quote in 10. This run used the first version of the model (`K = 2`).
 - Hypothetical sales of 5%, 20% and 50% of the pooled reserve, four tokens: the quotes implied `K` between about 0.3 and 1.6, so `K` was lowered to 1.5 the same hour. With `K = 1.5` the estimate is at or below the quote in 11 of 12 cases and within 1% in the other.
 - Sales worth 20% of the reserve, 13 other tokens: implied `K` ran from 0.13 to 1.97 (median 1.16). The estimate was at or below the quote for 12 tokens and about five percentage points too optimistic for one.
+
+To re-run the comparison against a running copy of the app: `node scripts/accuracy-check.mjs <app URL> <wallet address>` (add `--sizes 0.05,0.2,0.5` for sales sized against the reserve, `--out file.json` to keep the raw results).
 
 What that means in practice: for small positions the estimate and the quote agree closely. For large positions (a fifth to a half of the reserve) the estimate usually shows a bigger loss than a live quote does, by up to 29 percentage points in these checks, because `K` is set on the cautious side. It is a small sample from one day, and a quote is not a fill.
 

@@ -190,12 +190,26 @@ export function assess(h: HoldingInput): Holding {
       extras.push("Its issuer keeps special powers over it, such as freezing it or creating more. That is normal for a regulated dollar coin.");
     }
   } else {
-    if (h.freezable && !allFrozen) extras.push("The issuer can freeze this token in your wallet, which would stop you moving or selling it.");
-    if (h.mintable) extras.push("The issuer can still create more of this token.");
-    if (h.permanentDelegate) extras.push("A fixed party can move or destroy this token in any wallet, including yours.");
+    // One power gets its own plain sentence; several are listed in one, so a token doesn't read as four alarms.
+    const powers: { phrase: string; alone: string }[] = [];
+    if (h.freezable && !allFrozen) {
+      powers.push({
+        phrase: "freeze it in your wallet",
+        alone: "The issuer can freeze this token in your wallet, which would stop you moving or selling it.",
+      });
+    }
+    if (h.mintable) powers.push({ phrase: "create more of it", alone: "The issuer can still create more of this token." });
+    if (h.permanentDelegate) {
+      powers.push({ phrase: "move or destroy it in any wallet", alone: "A fixed party can move or destroy this token in any wallet, including yours." });
+    }
+    if (h.pausable && !h.paused) powers.push({ phrase: "pause all transfers of it", alone: "Its issuer can pause all transfers of this token." });
+    if (powers.length === 1) extras.push(powers[0].alone);
+    if (powers.length > 1) {
+      const phrases = powers.map((p) => p.phrase);
+      extras.push(`Its issuer keeps control over it: it can ${phrases.slice(0, -1).join(", ")} and ${phrases[phrases.length - 1]}.`);
+    }
   }
   if (h.transferHook) extras.push("Every transfer of this token runs extra code chosen by its issuer, which could block a sale.");
-  if (h.pausable && !h.paused) extras.push("Its issuer can pause all transfers of this token.");
 
   const keepRatio = paperUsd > 0 ? sellableUsd / paperUsd : 0;
   return { ...h, paperUsd, sellableUsd, keepRatio, verdict, reasons: [primary, ...extras], advice };

@@ -7,6 +7,7 @@ import { APP_NAME } from "@/lib/brand";
 import { phantomBrowseLink } from "@/lib/links";
 import { EXAMPLES } from "@/lib/examples";
 import Row from "./Row";
+import LargestCheck from "./LargestCheck";
 
 interface ScanResult {
   address: string;
@@ -263,6 +264,7 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
             <p className="mt-3 text-sm text-white/75">
               Prices, pool reserves and 24-hour volume: <Credit keyless={result.dataMode === "keyless"} />
             </p>
+            <LargestCheck key={result.asOf} holdings={result.holdings} />
             {capped > 0 && (
               <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
                 This wallet holds {result.tokensFound.toLocaleString("en-US")} tokens and {result.tokensShown.toLocaleString("en-US")} could be

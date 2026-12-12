@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { looksLikeSolanaKey } from "@/lib/sellable";
 import { USDC, isNoRoute, toRawAmount, usdcToUsd, type QuoteResult } from "@/lib/quote";
-import { allow, clientIp } from "@/lib/ratelimit";
+import { allow, clientIp, isCrossSite } from "@/lib/ratelimit";
 import { getTokenDecimals } from "@/lib/solana";
 
 // Live cross-check for the estimate: asks Jupiter what selling this amount for
@@ -33,6 +33,7 @@ const UNAVAILABLE = "Couldn't get a live quote right now. That says nothing abou
 const reply = (body: QuoteResult, status = 200) => NextResponse.json(body, { status });
 
 export async function GET(request: Request) {
+  if (isCrossSite(request)) return reply({ ok: false, reason: "Open the app to check a quote." }, 403);
   if (!allow(`quote:${clientIp(request)}`, 30, 60_000)) {
     return NextResponse.json(
       { ok: false, reason: "Too many quote checks from this connection. Try again in a minute." } satisfies QuoteResult,

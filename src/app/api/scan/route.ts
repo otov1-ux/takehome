@@ -3,13 +3,14 @@ import { UpstreamError, coingeckoMode, getTokenMarkets, maxTokens } from "@/lib/
 import { WSOL, WalletTooLargeError, getMintFlags, getWalletTokens } from "@/lib/solana";
 import { transferFeeShare } from "@/lib/mintinfo";
 import { assess, isSolanaAddress, summarize, type HoldingInput } from "@/lib/sellable";
-import { allow, clientIp } from "@/lib/ratelimit";
+import { allow, clientIp, isCrossSite } from "@/lib/ratelimit";
 
 export const maxDuration = 30;
 // All upstream work stops here, so a proper JSON error goes out before the platform cuts the function off.
 const WORK_BUDGET_MS = 24_000;
 
 export async function GET(request: Request) {
+  if (isCrossSite(request)) return NextResponse.json({ error: "Open the app to run a check." }, { status: 403 });
   if (!allow(`scan:${clientIp(request)}`, 20, 60_000)) {
     return NextResponse.json(
       { error: "Too many checks from this connection. Try again in a minute." },

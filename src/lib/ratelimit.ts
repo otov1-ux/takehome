@@ -60,6 +60,15 @@ export function clientIp(request: Request): string {
   return fwd?.split(",").pop()?.trim() || "unknown";
 }
 
+/**
+ * True when a browser says the request was started by a page on another site (an image tag or a
+ * script elsewhere spending a visitor's allowance and the upstream budget). Browsers set this header
+ * themselves; scripts can leave it out, and those stay subject to the per-IP limits.
+ */
+export function isCrossSite(request: Request): boolean {
+  return request.headers.get("sec-fetch-site") === "cross-site";
+}
+
 /** For tests. */
 export function resetLimiter(): void {
   windows.clear();

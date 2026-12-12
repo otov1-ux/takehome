@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allow, allowGlobal, clientIp, resetLimiter } from "./ratelimit.ts";
+import { allow, allowGlobal, clientIp, isCrossSite, resetLimiter } from "./ratelimit.ts";
 
 test("allows up to the limit inside a window, then blocks", () => {
   resetLimiter();
@@ -39,4 +39,10 @@ test("allowGlobal is one shared ceiling", () => {
   for (let i = 0; i < 5; i++) assert.equal(allowGlobal("up", 5, 1000, 0), true);
   assert.equal(allowGlobal("up", 5, 1000, 10), false);
   assert.equal(allowGlobal("up", 5, 1000, 1000), true);
+});
+
+test("only a browser's own cross-site marker counts as cross-site", () => {
+  const req = (v?: string) => new Request("https://x.test/api/scan", v ? { headers: { "sec-fetch-site": v } } : undefined);
+  assert.equal(isCrossSite(req("cross-site")), true);
+  for (const v of ["same-origin", "same-site", "none", undefined]) assert.equal(isCrossSite(req(v)), false, String(v));
 });

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { UpstreamError, getTokenInfo } from "@/lib/coingecko";
 import { describeTokenInfo } from "@/lib/tokeninfo";
 import { looksLikeSolanaKey } from "@/lib/sellable";
-import { allow, clientIp } from "@/lib/ratelimit";
+import { allow, clientIp, isCrossSite } from "@/lib/ratelimit";
 
 // Extra facts about one token, asked for when its row is opened:
 // who holds it, and whether Coingecko flags it as a honeypot.
@@ -10,6 +10,7 @@ import { allow, clientIp } from "@/lib/ratelimit";
 export const maxDuration = 20;
 
 export async function GET(request: Request) {
+  if (isCrossSite(request)) return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 403 });
   if (!allow(`token:${clientIp(request)}`, 30, 60_000)) {
     return NextResponse.json({ ok: false, reason: "busy" }, { status: 429, headers: { "Retry-After": "60" } });
   }

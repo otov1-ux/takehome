@@ -1,64 +1,107 @@
 # Sellable
 
-**Your wallet says $1,240. How much of it could you actually sell?**
+**How much of a Solana wallet could you actually sell?**
 
-Sellable reads a Solana wallet and shows two numbers side by side: the *paper value* (price × balance, what wallet apps show) and an estimate of what the market could really pay for it, token by token, in plain language.
+Sellable reads any Solana wallet and shows two numbers side by side: its *paper value* (last traded price × balance) and an estimate of what the market could really pay for it today.
 
-Built for the Long Tail hackathon (CoinGecko API × Superteam), Consumer Apps track. Work started 8 Dec 2026; nothing here predates the hackathon.
+- **Two numbers for the whole wallet.** Paste an address and see paper value next to estimated sellable value. Read-only: it never asks for a signature and never holds funds.
+- **A verdict for each token.** Easy to sell, Thin market, Hard to sell, No market or Can't sell, with the reason in plain words, the numbers behind it, and what a holder can do about it.
+- **Checks read from the chain.** A token that is frozen in the wallet, paused by its issuer, or built so it can't be moved counts as $0. A token that takes a fee on every transfer has the fee taken off.
+- **An estimate you can check.** See what selling 25%, 50% or all of a token would do, then ask for a live Jupiter quote for the same amount and compare.
 
-> Status: early build. This README is updated as features land and only describes what works today.
+**Try it:** [live app URL] · **Demo video (under 3 minutes):** [video URL]
+
+Built for the Long Tail hackathon by Coingecko API and Superteam, Consumer Apps track. First commit 7 Dec 2026, 22:43 UTC (8 Dec in Bulgaria). Nothing here predates the hackathon.
 
 ## Screenshots
 
-Real mainnet wallets, captured from the running app on 8 Dec 2026.
+[To be retaken from the public build before submission, with the data credit in frame. The three images below are from the 8 Dec build: labels and some numbers have changed since.]
 
-| A token with a price and no market | Estimate next to a live quote | "No route found" |
+| A price with no market behind it | Estimate next to a live quote | A live quote that finds no buyer |
 |---|---|---|
-| ![Wallet showing $31,530 on paper and about $5 sellable](docs/screenshots/fake-price-wallet.jpg) | ![A thin-market token with the estimate and a live quote](docs/screenshots/live-quote.jpg) | ![Live quote check returning no route for the fake-priced token](docs/screenshots/no-route.jpg) |
+| ![Wallet showing a large paper value and a few dollars sellable](docs/screenshots/fake-price-wallet.jpg) | ![A Thin market token with the estimate and a live quote](docs/screenshots/live-quote.jpg) | ![Live quote check finding no buyer for a token with a price and no market behind it](docs/screenshots/no-route.jpg) |
+
+Prices, pool reserves and 24-hour volume in these screenshots: [Data by Coingecko API](https://www.coingecko.com/en/api/). Live quotes: Jupiter.
 
 ## What works today
 
-- Paste any Solana address (or connect a wallet through Wallet Standard) and get paper value vs estimated sellable value.
-- Per-token verdicts: Easy to sell, Thin market, Hard to sell, No market, each with the reason in one sentence and the numbers behind it.
-- Flags read from chain: whether the issuer can still freeze or mint the token.
-- "What if I sold 25% / 50% / all" per token, and a live quote on demand to check the estimate against.
+- Paste any Solana address and get paper value next to estimated sellable value, with a verdict and plain reasons for each token.
+- Tokens the chain itself stops from being sold (frozen account, paused or non-transferable Token-2022 token) are marked Can't sell and count as $0. Transfer fees are taken off. Other issuer powers (freeze, mint, permanent delegate, transfer hook, pause) are listed as warnings.
+- Open a token to see who holds it (number of holders, share held by the ten largest) and whether Coingecko flags it as a honeypot.
+- "If you sold this much of it at once": 25%, 50% or All, and a live quote on request to check the estimate against.
 - Shareable links: `/?a=<address>` opens straight to that wallet's result.
-- Read-only. The app never asks for a signature and never holds funds.
+- Wallet connect through Wallet Standard is implemented (it reads the public address only). It has not yet been run with a real wallet.
 
 ## How Coingecko API is used
 
-All calls are made from the server (`src/lib/coingecko.ts`), cached, with backoff on HTTP 429.
+Coingecko onchain data is behind every number on the results screen except the balances: one call returns price, pooled reserve and 24-hour volume for up to 30 tokens, and every verdict and both headline numbers are computed from those fields. The Jupiter quote is a cross-check on request; it feeds no verdict and no total. Calls are made on the server only (`src/lib/coingecko.ts`) and cached for 60 seconds. No key reaches the browser.
 
-| Endpoint | Used for |
-|---|---|
-| `/onchain/networks/solana/tokens/multi/{addresses}` | Price, total pool liquidity (`total_reserve_in_usd`) and 24h volume for every token in the wallet |
+| Endpoint | Field | What the app does with it |
+|---|---|---|
+| `GET /onchain/networks/solana/tokens/multi/{addresses}`, 30 addresses per call | `price_usd` | Paper value = price × balance |
+| | `total_reserve_in_usd` | How much of the token sits in all its pools, in dollars (the token's own side, not both sides of each pair). The input to the sellable estimate and to the verdict |
+| | `volume_usd.h24` | Marks a token Thin market when it traded less in 24 hours than the wallet holds |
+| | `name`, `symbol`, `image_url` | Token name and icon |
+| `GET /onchain/networks/solana/tokens/{address}/info`, when a token is opened | `holders.count`, `holders.distribution_percentage.top_10` | "N wallets hold it" and "Its 10 biggest holders own N% of it" |
+| | `is_honeypot` | A warning on the token, only when Coingecko says `true` |
 
-Without an API key the app falls back to the keyless public endpoints (same data shape, much lower rate limit, 30 tokens per scan). Data is credited on screen as "Data by Coingecko API".
+Which host answers depends on the key in `.env.local` (`src/lib/cgconfig.ts`):
+
+| Key | Host | Tokens checked per wallet |
+|---|---|---|
+| `COINGECKO_API_KEY` (paid plan, including the hackathon's Analyst key) | `pro-api.coingecko.com/api/v3/onchain` | SOL + up to 299 |
+| `COINGECKO_DEMO_API_KEY` (free Demo plan) | `api.coingecko.com/api/v3/onchain` | SOL + up to 149 |
+| none | `api.geckoterminal.com/api/v2`, Coingecko's keyless onchain API: same data shape, about 5 calls a minute | SOL + up to 89 |
+
+The first call is retried with backoff on HTTP 429. If a wallet holds more tokens than the limit, or a later call is refused, the result says how many tokens were checked and that both totals may be too low. If Coingecko refuses the key, the server carries on with the keyless API. The deployed app runs with [the Analyst key / a Demo key].
+
+Attribution: "Data by Coingecko API", linked to coingecko.com/en/api, sits under the wallet totals on the results screen. In keyless mode the same line also names GeckoTerminal, which serves that API.
 
 ## How Solana is used
 
-Mainnet, read-only, over JSON-RPC from the server (`src/lib/solana.ts`):
+Mainnet, read-only, over JSON-RPC from the server (`src/lib/solana.ts`, `src/lib/mintinfo.ts`):
 
-- `getBalance` and `getTokenAccountsByOwner` (Token and Token-2022 programs) for the wallet's holdings
-- `getMultipleAccounts` on the mint accounts for mint and freeze authority
-- Wallet Standard `standard:connect` in the browser to read the connected wallet's public address
+- `getBalance` and `getTokenAccountsByOwner` (Token and Token-2022 programs) for the wallet's holdings, including each token account's state: a frozen account can't send its tokens, so they count as $0.
+- `getMultipleAccounts` on the mint accounts for mint and freeze authority and for the Token-2022 extensions that can stop or tax a sale: non-transferable, pausable, transfer fee, permanent delegate, transfer hook.
+- `getTokenSupply` for a token's decimals when a live quote is requested.
+- Wallet Standard `standard:connect` in the browser to read the connected wallet's public address. No signature is requested.
 
-## The estimate, stated honestly
+## How the estimate works, and where it can be wrong
 
-"Sellable now" is an estimate, not a quote. For each token it applies a price-impact model to the token's total pool liquidity as reported by CoinGecko: `out = v / (1 + K·v / L)`, where `v` is the paper value, `L` the total reserve in USD and `K = 1.5`. A single constant-product pool would give `K = 2`; live quotes implied roughly 0.3 to 1.6 because real routes use several pools and concentrated liquidity, and 1.5 sits at the cautious end of that range. If a token traded less in 24 hours than the wallet holds, it is marked Thin market regardless of pool size. Tokens with no price count as $0 on both sides.
+"Sellable now" is an estimate, not a quote. For each token it applies a price-impact model: `out = v / (1 + K·v / L)`, where `v` is the paper value, `L` is Coingecko's `total_reserve_in_usd` (the dollar value of this token sitting in all its pools) and `K = 1.5`. Against that figure a single constant-product pool gives `K = 1`. A token with a price but less than $1 in its pools counts as $0 sellable. A token with no price counts as $0 on both sides. A token that would otherwise be Easy to sell but traded less in 24 hours than the wallet holds is marked Thin market; its dollar estimate does not change.
 
-To keep the estimate honest, each token has a "Check a live quote" button that asks Jupiter's Swap API what selling that amount for USDC would pay right now (quote only: no wallet, no transaction). Checked on 8 Dec 2026 against live quotes: across 11 real holdings the estimate was within about 5% of the quote in 10 cases, and for hypothetical sales of 5%, 20% and 50% of a pool across four tokens it was at or below the live quote in 11 of 12 cases and within 1% in the other. It is a small sample: see `docs/accuracy-check.md`.
+So you can check the estimate, each priced token has a "Check a live quote" button that asks Jupiter's Swap API what selling that amount for USDC would pay right now (quote only: no wallet, no transaction).
+
+Checked against live Jupiter quotes on 8 Dec 2026, three ways. Tables and limits are in `docs/accuracy-check.md`.
+
+- 11 real holdings in one wallet, each under 6% of its token's pooled reserve: the estimate was within about 5% of the quote in 10. This run used the first version of the model (`K = 2`).
+- Hypothetical sales of 5%, 20% and 50% of the pooled reserve, four tokens: the quotes implied `K` between about 0.3 and 1.6, so `K` was lowered to 1.5 the same hour. With `K = 1.5` the estimate is at or below the quote in 11 of 12 cases and within 1% in the other.
+- Sales worth 20% of the reserve, 13 other tokens: implied `K` ran from 0.13 to 1.97 (median 1.16). The estimate was at or below the quote for 12 tokens and about five percentage points too optimistic for one.
+
+What that means in practice: for small positions the estimate and the quote agree closely. For large positions (a fifth to a half of the reserve) the estimate usually shows a bigger loss than a live quote does, by up to 29 percentage points in these checks, because `K` is set on the cautious side. It is a small sample from one day, and a quote is not a fill.
 
 ## Run it
 
+Requires Node.js 22.6 or newer.
+
 ```bash
 npm install
-cp .env.example .env.local   # optional: add COINGECKO_API_KEY and SOLANA_RPC_URL
+cp .env.example .env.local   # optional: COINGECKO_API_KEY or COINGECKO_DEMO_API_KEY, SOLANA_RPC_URL
 npm run dev
 ```
 
-Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
+With no keys the app still runs, on Coingecko's keyless public API and the public Solana RPC endpoint. Both are rate-limited, so a check can answer "try again in a minute". A Coingecko key (paid or free Demo) and a private RPC URL make it reliable.
+
+## Tests
+
+`npm test` runs the unit tests (`src/lib/*.test.ts`): the estimate and verdict logic, the on-chain settings parser, the Coingecko tier config, quote parsing and the rate limiter. They include property checks over 5,000 random holdings. Also: `npm run lint`, `npm run typecheck`, `npm run build`.
 
 ## Stack and credits
 
-Next.js (App Router), TypeScript, Tailwind CSS, `@wallet-standard/app`. Live quotes from the Jupiter Swap API. Started from `create-next-app`; everything under `src/` is written for this project. Market data by CoinGecko. MIT license.
+Next.js (App Router), TypeScript, Tailwind CSS, `@wallet-standard/app`. Started from `create-next-app`; everything under `src/` is written for this project. Built with an AI coding agent.
+
+- Prices, pooled reserves, 24-hour volume and holder data: [Data by Coingecko API](https://www.coingecko.com/en/api/) (in keyless mode, on-chain data provided by [GeckoTerminal](https://www.geckoterminal.com)).
+- Balances and token settings: Solana mainnet over JSON-RPC (`api.mainnet-beta.solana.com` and PublicNode as public fallbacks).
+- Live quotes: Jupiter Swap API.
+
+MIT license.

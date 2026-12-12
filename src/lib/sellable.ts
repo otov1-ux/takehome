@@ -51,7 +51,7 @@ const MIN_LIQUIDITY_USD = 1;
 
 /**
  * How hard a sale pushes the price, relative to the token's pooled reserve.
- * `liquidityUsd` is CoinGecko's `total_reserve_in_usd`: the dollar value of this token
+ * `liquidityUsd` is Coingecko's `total_reserve_in_usd`: the dollar value of this token
  * sitting in all of its pools (the token's own side, not both sides of each pair).
  * Against that figure a single constant-product pool gives exactly K = 1.
  * Live quotes on 8 Dec 2026 implied K of roughly 0.3 to 1.6 (4 tokens at three sizes, up

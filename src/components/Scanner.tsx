@@ -42,7 +42,9 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
   const [result, setResult] = useState<ScanResult | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [manualLink, setManualLink] = useState("");
   const started = useRef(false);
+  const runId = useRef(0);
 
   // A shared link carries the address as ?a=...; check it once on arrival.
   useEffect(() => {
@@ -60,7 +62,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      window.prompt("Copy this link", url);
+      setManualLink(url); // clipboard blocked: show the link so it can be copied by hand
     }
   }
 
@@ -71,18 +73,35 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
       setError("That doesn't look like a Solana wallet address.");
       return;
     }
+    const id = ++runId.current; // a newer check makes older answers irrelevant
     setState("loading");
     setError("");
     setOpen(null);
+    setManualLink("");
+    let message = "";
+    let data: ScanResult | null = null;
     try {
       const res = await fetch(`/api/scan?address=${a}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Something went wrong.");
-      setResult(json as ScanResult);
+      let json: unknown = null;
+      try {
+        json = await res.json();
+      } catch {
+        message = "The server sent an answer we couldn't read. Try again in a moment.";
+      }
+      if (!message) {
+        if (res.ok) data = json as ScanResult;
+        else message = (json as { error?: string } | null)?.error ?? "Something went wrong. Try again in a moment.";
+      }
+    } catch {
+      message = "Couldn't reach Sellable. Check your connection and try again.";
+    }
+    if (id !== runId.current) return;
+    if (data) {
+      setResult(data);
       setState("done");
-    } catch (e) {
+    } else {
       setState("error");
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(message);
     }
   }
 
@@ -92,6 +111,9 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
       if (a) {
         setAddress(a);
         await scan(a);
+      } else {
+        setState("error");
+        setError("That wallet didn't share a Solana address.");
       }
     } catch {
       setState("error");
@@ -102,7 +124,9 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
   const s = result?.summary;
   const pct = s ? Math.round(s.keepRatio * 100) : 0;
   // Tokens that show a price but can't be sold stay in the main list: they are the point.
-  const isDead = (h: Holding) => h.verdict === "none" && h.paperUsd === 0;
+  const isDead = (h: Holding) => h.paperUsd < 0.005;
+  const busy = state === "loading";
+  const capped = result ? result.tokensFound - result.tokensShown : 0;
   const live = result?.holdings.filter((h) => !isDead(h)) ?? [];
   const dead = result?.holdings.filter(isDead) ?? [];
   const toggle = (mint: string) => setOpen(open === mint ? null : mint);
@@ -127,24 +151,25 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
-          className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-mono text-sm outline-none placeholder:text-white/40 focus:border-white/40"
+          className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-mono text-sm outline-none placeholder:text-white/50 focus:border-white/40"
         />
         <button
           type="submit"
-          disabled={state === "loading"}
+          disabled={busy}
           className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black disabled:opacity-60"
         >
-          {state === "loading" ? "Checking…" : "Check wallet"}
+          {busy ? "Checking…" : "Check wallet"}
         </button>
       </form>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-white/60">
         {wallets.map((w, i) => (
           <button
-            key={w.name}
+            key={`${w.name}-${i}`}
             type="button"
+            disabled={busy}
             onClick={() => void onConnect(i)}
-            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40"
+            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 disabled:opacity-60"
           >
             Connect {w.name}
           </button>
@@ -153,11 +178,12 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
           <button
             key={ex.address}
             type="button"
+            disabled={busy}
             onClick={() => {
               setAddress(ex.address);
               void scan(ex.address);
             }}
-            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40"
+            className="rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 disabled:opacity-60"
           >
             {ex.label}
           </button>
@@ -207,6 +233,23 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
               <div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} />
             </div>
             <p className="mt-3 text-sm text-white/75">{headline(s)}</p>
+            {capped > 0 && (
+              <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+                This wallet holds {result.tokensFound.toLocaleString("en-US")} tokens and {result.tokensShown.toLocaleString("en-US")} could be
+                priced in this check, so both totals may be too low.
+              </p>
+            )}
+            {manualLink && (
+              <label className="mt-3 block text-xs text-white/60">
+                Copy this link:
+                <input
+                  readOnly
+                  value={manualLink}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white"
+                />
+              </label>
+            )}
           </div>
 
           {result.holdings.length === 0 && <p className="mt-4 text-sm text-white/60">This wallet holds no tokens.</p>}
@@ -222,7 +265,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
           {dead.length > 0 && (
             <details className="mt-4 rounded-xl border border-white/10">
               <summary className="cursor-pointer px-4 py-3 text-sm text-white/75">
-                {dead.length} token{dead.length === 1 ? "" : "s"} with no price and no market, counted as $0
+                {dead.length} token{dead.length === 1 ? "" : "s"} with no price, or worth less than a cent
               </summary>
               <ul className="space-y-2 px-2 pb-2">
                 {dead.map((h) => (
@@ -243,7 +286,6 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
           </details>
 
           <p className="mt-3 text-xs text-white/50">
-            {result.tokensFound > result.tokensShown && `Priced ${result.tokensShown} of the ${result.tokensFound} tokens in this wallet. `}
             Sellable value is an estimate from each token&apos;s pool liquidity, not a quote. Balances read from Solana mainnet at{" "}
             {new Date(result.asOf).toLocaleTimeString()}.
           </p>

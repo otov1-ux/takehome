@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IMPACT_K, assess, estimateSellable, isSolanaAddress, summarize, type HoldingInput } from "./sellable.ts";
+import { IMPACT_K, assess, estimateSellable, formatAmount, formatPrice, formatUsd, isSolanaAddress, summarize, type HoldingInput } from "./sellable.ts";
 
 const base: HoldingInput = {
   mint: "So11111111111111111111111111111111111111112",
@@ -90,4 +90,31 @@ test("assess: a priced token with no liquidity keeps its paper value but is unse
   assert.equal(h.paperUsd, 31_525);
   assert.equal(h.sellableUsd, 0);
   assert.match(h.reasons[0], /no real liquidity/);
+});
+
+test("formatPrice never uses exponent notation", () => {
+  assert.equal(formatPrice(59.5653), "$59.57");
+  assert.equal(formatPrice(1234.5), "$1,234.50");
+  assert.equal(formatPrice(0.0009307), "$0.0009307");
+  assert.equal(formatPrice(1.1e-7), "$0.00000011");
+  assert.equal(formatPrice(1e-12), "$0.000000000001");
+  assert.equal(formatPrice(0), "$0");
+  assert.equal(formatPrice(Number.NaN), "none");
+  for (const n of [1e-12, 3.3e-9, 1.939e-6, 0.5, 2, 1e6]) assert.ok(!/e/i.test(formatPrice(n)), String(n));
+});
+
+test("formatAmount keeps dust visible and big numbers short", () => {
+  assert.equal(formatAmount(0.000002), "0.000002");
+  assert.equal(formatAmount(12.5), "12.5");
+  assert.equal(formatAmount(33_872_980.2457), "33,872,980.2457");
+  assert.equal(formatAmount(1_265_281_406_353_716), "1265.28T");
+  assert.equal(formatAmount(0), "0");
+  assert.equal(formatAmount(Number.POSITIVE_INFINITY), "none");
+});
+
+test("formatUsd covers the ranges shown on screen", () => {
+  assert.equal(formatUsd(31_525.4), "$31,525");
+  assert.equal(formatUsd(5.337), "$5.34");
+  assert.equal(formatUsd(0), "$0.00");
+  assert.equal(formatUsd(2.2e-10), "$0.00");
 });

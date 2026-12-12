@@ -23,7 +23,9 @@ export async function GET(request: Request) {
     const solAmount = wallet.sol + wrappedSol;
     const allMints = [...wallet.balances.keys()];
     const mints = allMints.slice(0, MAX_TOKENS - 1);
-    const [markets, flags] = await Promise.all([getTokenMarkets([WSOL, ...mints]), getMintFlags(mints)]);
+    const [{ markets, covered }, flags] = await Promise.all([getTokenMarkets([WSOL, ...mints]), getMintFlags(mints)]);
+    // Only tokens CoinGecko answered for are shown; the rest are counted, not guessed.
+    const shown = mints.filter((m) => covered.has(m));
 
     const inputs: HoldingInput[] = [];
     const sol = markets.get(WSOL);
@@ -41,7 +43,7 @@ export async function GET(request: Request) {
         mintable: false,
       });
     }
-    for (const mint of mints) {
+    for (const mint of shown) {
       const m = markets.get(mint);
       const f = flags.get(mint);
       inputs.push({
@@ -65,7 +67,7 @@ export async function GET(request: Request) {
         summary: summarize(holdings),
         holdings,
         tokensFound: allMints.length,
-        tokensShown: mints.length,
+        tokensShown: shown.length,
         emptyAccounts: wallet.emptyAccounts,
         nftLike: wallet.nftLike,
         dataMode: COINGECKO_MODE,

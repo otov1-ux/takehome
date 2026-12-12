@@ -1,9 +1,10 @@
 import Scanner from "@/components/Scanner";
+import { isSolanaAddress } from "@/lib/sellable";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ a?: string | string[] }> }) {
   // A shared link carries the wallet address as ?a=...
   const { a } = await searchParams;
-  const initialAddress = typeof a === "string" ? a.trim() : "";
+  const initialAddress = typeof a === "string" && isSolanaAddress(a.trim()) ? a.trim() : "";
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 py-10 sm:py-16">
@@ -35,7 +36,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           </li>
         </ol>
       </section>
-      <footer className="mt-auto pt-12 text-xs text-white/40">
+      <footer className="mt-auto pt-12 text-xs text-white/55">
         Read-only. Sellable never asks for a signature and never holds funds. Early build for the Long Tail hackathon.
       </footer>
     </main>

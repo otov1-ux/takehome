@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatUsd, type Holding, type Verdict } from "@/lib/sellable";
+import { formatAmount, formatPrice, formatUsd, type Holding, type Verdict } from "@/lib/sellable";
 import SellSize from "./SellSize";
 
 const VERDICT: Record<Verdict, { label: string; cls: string; dot: string }> = {
@@ -68,16 +68,16 @@ export default function Row({ h, open, onToggle }: { h: Holding; open: boolean; 
           </ul>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-white/55">
             <dt>Balance</dt>
-            <dd className="text-right tabular-nums">{h.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</dd>
+            <dd className="text-right tabular-nums">{formatAmount(h.amount)}</dd>
             <dt>Price</dt>
-            <dd className="text-right tabular-nums">{h.priceUsd === null ? "none" : `$${h.priceUsd.toPrecision(4)}`}</dd>
+            <dd className="text-right tabular-nums">{h.priceUsd === null ? "none" : formatPrice(h.priceUsd)}</dd>
             <dt>Pool liquidity</dt>
             <dd className="text-right tabular-nums">{h.liquidityUsd === null ? "none" : formatUsd(h.liquidityUsd)}</dd>
             <dt>24h volume</dt>
             <dd className="text-right tabular-nums">{h.volume24hUsd === null ? "none" : formatUsd(h.volume24hUsd)}</dd>
           </dl>
           <SellSize h={h} />
-          <p className="mt-3 break-all font-mono text-[11px] text-white/35">{h.mint}</p>
+          <p className="mt-3 break-all font-mono text-[11px] text-white/55">{h.mint}</p>
         </div>
       )}
     </li>

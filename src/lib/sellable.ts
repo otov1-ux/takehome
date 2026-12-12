@@ -59,6 +59,23 @@ export function formatUsd(n: number): string {
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: Math.min(digits, 2) });
 }
 
+/** Token price: plain decimals, never exponent notation (0.00000011, not 1.1e-7). */
+export function formatPrice(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return "none";
+  if (n === 0) return "$0";
+  if (n >= 1) return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+  return `$${n.toLocaleString("en-US", { maximumSignificantDigits: 4 })}`;
+}
+
+/** Token balance: compact for huge numbers, significant digits for dust, so a small balance never reads as 0. */
+export function formatAmount(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return "none";
+  if (n === 0) return "0";
+  if (n >= 1e9) return n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 });
+  if (n >= 1) return n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  return n.toLocaleString("en-US", { maximumSignificantDigits: 4 });
+}
+
 export function assess(h: HoldingInput): Holding {
   const hasPrice = h.priceUsd !== null && Number.isFinite(h.priceUsd) && h.priceUsd > 0;
   const paperUsd = hasPrice ? h.amount * (h.priceUsd as number) : 0;

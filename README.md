@@ -78,15 +78,16 @@ Mainnet, read-only, over JSON-RPC from the server (`src/lib/solana.ts`, `src/lib
 
 So you can check the estimate, each priced token has a "Check a live quote" button that asks Jupiter's Swap API what selling that amount for USDC would pay right now (quote only: no wallet, no transaction).
 
-Checked against live Jupiter quotes on 8 Dec 2026, three ways. Tables and limits are in `docs/accuracy-check.md`.
+Checked against live Jupiter quotes on 8 Dec 2026, three ways, and again on 13 Dec on the deployed build. Tables and limits are in `docs/accuracy-check.md`.
 
 - 11 real holdings in one wallet, each under 6% of its token's pooled reserve: the estimate was within about 5% of the quote in 10. This run used the first version of the model (`K = 2`).
 - Hypothetical sales of 5%, 20% and 50% of the pooled reserve, four tokens: the quotes implied `K` between about 0.3 and 1.6, so `K` was lowered to 1.5 the same hour. With `K = 1.5` the estimate is at or below the quote in 11 of 12 cases and within 1% in the other.
 - Sales worth 20% of the reserve, 13 other tokens: implied `K` ran from 0.13 to 1.97 (median 1.16). The estimate was at or below the quote for 12 tokens and about five percentage points too optimistic for one.
+- 13 Dec, the largest holdings of the three example wallets, on the deployed build: for a $10,928 position in a token with $44,506 in its pools, the estimate was 1% to 5% below the quote at a quarter, a half and all of it. For positions of $3 to $50 in small pools it ran up to 11% above the quote, because pool fees and the spread are not in the model. For the two tokens with a price and almost nothing in their pools, Jupiter found no buyer.
 
 To re-run the comparison against a running copy of the app: `node scripts/accuracy-check.mjs <app URL> <wallet address>` (add `--sizes 0.05,0.2,0.5` for sales sized against the reserve, `--out file.json` to keep the raw results).
 
-What that means in practice: for small positions the estimate and the quote agree closely. For large positions (a fifth to a half of the reserve) the estimate usually shows a bigger loss than a live quote does, by up to 29 percentage points in these checks, because `K` is set on the cautious side. It is a small sample from one day, and a quote is not a fill.
+What that means in practice: for small positions in deep markets the estimate and the quote agree closely. On a few dollars in a very small pool the quote can come in up to about a tenth lower. For large positions (a fifth to a half of the reserve) the estimate usually shows a bigger loss than a live quote does, by up to 29 percentage points in these checks, because `K` is set on the cautious side. It is a small sample from two days, and a quote is not a fill.
 
 ## Run it
 

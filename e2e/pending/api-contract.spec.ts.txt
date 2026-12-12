@@ -55,7 +55,7 @@ test.describe("GET /api/scan: contract", () => {
     const res = await request.get(`/api/scan?address=${W.happy}`);
     expect(res.status()).toBe(200);
     expect(res.headers()["content-type"]).toContain("application/json");
-    expect(res.headers()["cache-control"]).toBe("public, s-maxage=60, stale-while-revalidate=300");
+    expect(res.headers()["cache-control"]).toBe("public, s-maxage=30, stale-while-revalidate=30");
     const json = await res.json();
     expect(Object.keys(json).sort()).toEqual(["address", "asOf", "dataMode", "emptyAccounts", "holdings", "nftLike", "summary", "tokensFound", "tokensShown"]);
     expect(Object.keys(json.summary).sort()).toEqual(["counts", "keepRatio", "paperUsd", "sellableUsd"]);

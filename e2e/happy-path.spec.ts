@@ -21,7 +21,7 @@ import {
   summaryCard,
   test,
 } from "./fixtures";
-import { M, W, WSOL } from "./scenarios.mjs";
+import { EXAMPLES, M, W, WSOL } from "./scenarios.mjs";
 
 // Expected numbers, worked out by hand from the mock data in e2e/scenarios.mjs and the formula in
 // src/lib/sellable.ts:  sellable = paper / (1 + 1.5 * paper / reserve),  0 when the reserve is under $1.
@@ -257,6 +257,19 @@ test.describe("happy path: one wallet with every kind of holding", () => {
     await expect(card.getByRole("link", { name: "on-chain data provided by GeckoTerminal" })).toHaveAttribute("href", "https://www.geckoterminal.com");
     // The credit is on screen exactly once.
     await expect(page.getByRole("link", { name: "Data by Coingecko API" })).toHaveCount(1);
+  });
+
+  test("answers may be reused for a short while: half a minute for a wallet, five minutes for the example wallets", async ({ request }) => {
+    const wallet = await request.get(`/api/scan?address=${W.happy}`);
+    expect(wallet.headers()["cache-control"]).toBe("public, s-maxage=30, stale-while-revalidate=30");
+    for (const ex of EXAMPLES) {
+      const res = await request.get(`/api/scan?address=${ex.address}`);
+      expect(res.status()).toBe(200);
+      expect(res.headers()["cache-control"]).toBe("public, s-maxage=300, stale-while-revalidate=600");
+    }
+    // An error is never kept.
+    const bad = await request.get("/api/scan?address=nope");
+    expect(bad.headers()["cache-control"] ?? "").not.toContain("s-maxage");
   });
 
   test("the API returns the same hand-checked totals", async ({ request }) => {

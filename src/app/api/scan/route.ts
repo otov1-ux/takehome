@@ -4,12 +4,18 @@ import { WSOL, WalletTooLargeError, getMintFlags, getWalletTokens } from "@/lib/
 import { transferFeeShare } from "@/lib/mintinfo";
 import { assess, isSolanaAddress, summarize, type HoldingInput } from "@/lib/sellable";
 import { allow, clientIp, isCrossSite } from "@/lib/ratelimit";
+import { EXAMPLES } from "@/lib/examples";
 
 export const maxDuration = 30;
 // All upstream work stops here, so a proper JSON error goes out before the platform cuts the function off.
 const WORK_BUDGET_MS = 24_000;
 // With a paid key, this many of the largest holdings are also checked for Coingecko's honeypot flag.
 const HONEYPOT_CHECKS = 5;
+// How long the platform's cache may hand out one answer. A repeat check of a wallet within half a minute gets
+// the same answer, and at most a minute old. The example wallets, which many visitors open at once, are kept
+// for longer so they do not use up the price data allowance; the screen shows when the balances were read.
+const CACHE_WALLET = "public, s-maxage=30, stale-while-revalidate=30";
+const CACHE_EXAMPLE = "public, s-maxage=300, stale-while-revalidate=600";
 
 export async function GET(request: Request) {
   if (isCrossSite(request)) return NextResponse.json({ error: "Open the app to run a check." }, { status: 403 });
@@ -112,7 +118,7 @@ export async function GET(request: Request) {
         dataMode: coingeckoMode(),
         asOf: new Date().toISOString(),
       },
-      { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } },
+      { headers: { "Cache-Control": EXAMPLES.some((ex) => ex.address === address) ? CACHE_EXAMPLE : CACHE_WALLET } },
     );
   } catch (e) {
     if (e instanceof WalletTooLargeError) return NextResponse.json({ error: e.message }, { status: 422 });

@@ -24,6 +24,15 @@ const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// An endpoint that just timed out or refused us goes to the back of the queue for a minute,
+// so one stalled node does not add its full timeout to every lookup of a check.
+const benchedUntil = new Map<string, number>();
+function endpointsInOrder(): string[] {
+  const now = Date.now();
+  const benched = (u: string) => Number((benchedUntil.get(u) ?? 0) > now);
+  return [...RPCS].sort((a, b) => benched(a) - benched(b)); // stable: the configured order is kept otherwise
+}
+
 // A wallet with tens of thousands of token accounts makes the node send back tens of megabytes.
 // Reading all of that into memory for every request would let one caller exhaust the server.
 const MAX_RPC_BYTES = 16 * 1024 * 1024;
@@ -56,7 +65,7 @@ async function rpc<T>(method: string, params: unknown[], deadline: number = Date
   // so one more pass after a short pause usually works; slow failures are not retried.
   for (let pass = 0; pass < 2; pass++) {
     let invalid = 0;
-    for (const url of RPCS) {
+    for (const url of endpointsInOrder()) {
       const left = deadline - Date.now();
       if (left < 500) break;
       try {
@@ -69,15 +78,17 @@ async function rpc<T>(method: string, params: unknown[], deadline: number = Date
         });
         if (!res.ok) {
           lastStatus = res.status;
+          benchedUntil.set(url, Date.now() + 60_000);
           continue;
         }
         const json = (await readJsonCapped(res)) as { result?: T; error?: { code?: number; message?: string } } | null;
         if (json?.error?.code === -32602) invalid += 1; // "invalid params": the node understood us and the input is wrong
         if (!json || json.error || json.result === undefined) continue;
+        benchedUntil.delete(url);
         return json.result;
       } catch (e) {
         if (e instanceof WalletTooLargeError) throw e; // the next endpoint would send the same amount
-        // otherwise try the next endpoint
+        benchedUntil.set(url, Date.now() + 60_000); // timed out or unreachable: try the next endpoint
       }
     }
     // Every node said the input is wrong: asking again changes nothing.

@@ -30,6 +30,7 @@ Prices, pool reserves and 24-hour volume in these screenshots: [Data by Coingeck
 ## What works today
 
 - Paste any Solana address and get paper value next to estimated sellable value, with a verdict and plain reasons for each token.
+- The address box is forgiving: paste a Solscan or Solana Explorer link and the address is picked out of it. An Ethereum address, a .sol name or a transaction ID gets a plain explanation instead of a generic error.
 - Tokens the chain itself stops from being sold (frozen account, paused or non-transferable Token-2022 token) are marked Can't sell and count as $0. Transfer fees are taken off. Other issuer powers (freeze, mint, permanent delegate, transfer hook, pause) are listed as warnings.
 - Open a token to see who holds it (number of holders, share held by the ten largest) and whether Coingecko flags it as a honeypot.
 - "If you sold this much of it at once": 25%, 50% or All, and a live quote on request to check the estimate against.

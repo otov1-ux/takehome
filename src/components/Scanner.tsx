@@ -6,6 +6,7 @@ import { formatUsd, isSolanaAddress, type Holding, type Summary } from "@/lib/se
 import { APP_NAME } from "@/lib/brand";
 import { phantomBrowseLink } from "@/lib/links";
 import { EXAMPLES } from "@/lib/examples";
+import { readAddressInput } from "@/lib/input";
 import Row from "./Row";
 import LargestCheck from "./LargestCheck";
 
@@ -48,6 +49,7 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
   const [manualLink, setManualLink] = useState("");
   const started = useRef(false);
   const runId = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
 
   // A shared link carries the address as ?a=...; check it once on arrival.
   useEffect(() => {
@@ -70,12 +72,15 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
   }
 
   async function scan(addr: string) {
-    const a = addr.trim();
-    if (!isSolanaAddress(a)) {
+    // People paste explorer links and addresses with spaces or quotes around them: pick the address out.
+    const read = readAddressInput(addr, isSolanaAddress);
+    if (!read.ok) {
       setState("error");
-      setError("That doesn't look like a Solana wallet address. It is 32 to 44 letters and numbers; in a wallet app, copy it from Receive.");
+      setError(read.message);
       return;
     }
+    const a = read.address;
+    setAddress(a); // show the address that is actually being checked
     const id = ++runId.current; // a newer check makes older answers irrelevant
     setState("loading");
     setError("");
@@ -134,6 +139,19 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
   const live = result?.holdings.filter((h) => !isDead(h)) ?? [];
   const dead = result?.holdings.filter(isDead) ?? [];
   const toggle = (mint: string) => setOpen(open === mint ? null : mint);
+  // From the summary sentence to the first token that can't be sold: open its row and bring it into view.
+  function showBlocked() {
+    const i = live.findIndex((h) => h.verdict === "blocked");
+    if (i < 0) return;
+    setOpen(live[i].mint);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // A moment later, so the row is measured at its opened height.
+    setTimeout(() => {
+      const row = listRef.current?.children[i];
+      row?.querySelector("button")?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+    }, 60);
+  }
   // Read out by screen readers: this element is always on the page, so changes to it are announced.
   const announcement =
     state === "loading"
@@ -261,7 +279,17 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
             <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10" aria-hidden>
               <div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} />
             </div>
-            <p className="mt-3 text-sm text-white/75">{headline(s)}</p>
+            <p className="mt-3 text-sm text-white/75">
+              {headline(s)}
+              {s.counts.blocked > 0 && (
+                <>
+                  {" "}
+                  <button type="button" onClick={showBlocked} className="inline-block py-0.5 text-white underline underline-offset-2">
+                    Show {s.counts.blocked === 1 ? "that token" : "those tokens"}
+                  </button>
+                </>
+              )}
+            </p>
             <p className="mt-3 text-sm text-white/75">
               Prices, pool reserves and 24-hour volume: <Credit keyless={result.dataMode === "keyless"} />
             </p>
@@ -290,7 +318,7 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
           )}
 
           {live.length > 0 && (
-            <ul className="mt-4 space-y-2">
+            <ul ref={listRef} className="mt-4 space-y-2">
               {live.map((h) => (
                 <Row key={h.mint} h={h} open={open === h.mint} onToggle={() => toggle(h.mint)} />
               ))}

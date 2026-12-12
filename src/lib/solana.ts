@@ -18,27 +18,36 @@ export const WSOL = "So11111111111111111111111111111111111111112";
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   let lastStatus = 502;
-  for (const url of RPCS) {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(9000),
-      });
-      if (!res.ok) {
-        lastStatus = res.status;
-        continue;
+  const started = Date.now();
+  // Public endpoints refuse requests in bursts. Failures like that come back fast,
+  // so one more pass after a short pause usually works; slow failures are not retried.
+  for (let pass = 0; pass < 2; pass++) {
+    for (const url of RPCS) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(9000),
+        });
+        if (!res.ok) {
+          lastStatus = res.status;
+          continue;
+        }
+        const json = (await res.json()) as { result?: T; error?: { message?: string } };
+        if (json.error || json.result === undefined) continue;
+        return json.result;
+      } catch {
+        // try the next endpoint
       }
-      const json = (await res.json()) as { result?: T; error?: { message?: string } };
-      if (json.error || json.result === undefined) continue;
-      return json.result;
-    } catch {
-      // try the next endpoint
     }
+    if (Date.now() - started > 6000) break;
+    await pause(500);
   }
   throw new UpstreamError("solana", lastStatus, "Could not read this wallet from Solana right now.");
 }

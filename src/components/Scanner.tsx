@@ -17,9 +17,10 @@ interface ScanResult {
   asOf: string;
 }
 
-// Public mainnet wallets picked on 8 Dec 2026 from recent buyers in small trending pools.
+// Public mainnet wallets found among recent buyers in small trending pools (last picked 12 Dec 2026).
+// Their balances move, so re-check them before quoting any figure. See docs/examples.md.
 const EXAMPLES = [
-  { label: "Example: active trader", address: "Hw7y1cj6MwnkuguZro4QaGX3XGiMw57aufPceP46tkhr" },
+  { label: "Example: active trader", address: "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT" },
   { label: "Example: a token with a fake price", address: "31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX" },
 ];
 

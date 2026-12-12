@@ -53,6 +53,10 @@ async function cg<T>(path: string, ttlMs: number, retries = 2): Promise<T> {
       cache.set(path, { at: Date.now(), data });
       return data;
     }
+    if (res.status >= 500 && attempt < Math.min(retries, 1)) {
+      await sleep(600); // a brief upstream hiccup: one more try
+      continue;
+    }
     if (res.status === 429 && attempt < retries) {
       const retryAfter = Number(res.headers.get("retry-after"));
       await sleep(Math.min(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1200 * 2 ** attempt, 4000));

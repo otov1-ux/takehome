@@ -5,13 +5,15 @@ import { UpstreamError } from "./coingecko";
 // keyed RPC URL lives in SOLANA_RPC_URL on the server.
 
 // SOLANA_RPC_URL may hold one URL or several separated by commas; they are tried first.
-// Public endpoints are the fallback unless SOLANA_RPC_PUBLIC_FALLBACK=off (used by the test suite).
+// Public endpoints are the fallback unless SOLANA_RPC_PUBLIC_FALLBACK=off (test suite only; ignored on Vercel).
 const OWN_RPCS = (process.env.SOLANA_RPC_URL ?? "")
   .split(",")
   .map((u) => u.trim())
   .filter(Boolean);
 const PUBLIC_RPCS =
-  process.env.SOLANA_RPC_PUBLIC_FALLBACK === "off" ? [] : ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"];
+  process.env.SOLANA_RPC_PUBLIC_FALLBACK === "off" && !process.env.VERCEL
+    ? []
+    : ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"];
 const RPCS = [...OWN_RPCS, ...PUBLIC_RPCS];
 
 export const WSOL = "So11111111111111111111111111111111111111112";

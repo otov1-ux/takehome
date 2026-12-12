@@ -10,8 +10,8 @@ import { getTokenDecimals } from "@/lib/solana";
 export const maxDuration = 30;
 
 const JUP_KEY = process.env.JUPITER_API_KEY;
-// JUPITER_BASE_URL exists so the test suite can point the app at a local mock. Leave it unset in production.
-const JUP_BASE = process.env.JUPITER_BASE_URL ?? "https://api.jup.ag";
+// JUPITER_BASE_URL points the app at a local mock for the test suite. It is ignored on Vercel.
+const JUP_BASE = (process.env.VERCEL ? undefined : process.env.JUPITER_BASE_URL) ?? "https://api.jup.ag";
 
 const quoteCache = new Map<string, { at: number; body: QuoteResult }>();
 

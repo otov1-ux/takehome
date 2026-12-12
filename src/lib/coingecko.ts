@@ -1,16 +1,12 @@
 import "server-only";
+import { resolveCoinGecko, type CgMode } from "./cgconfig";
 
 // CoinGecko onchain data, server-side only. The key never reaches the browser.
-// With COINGECKO_API_KEY set we use the Pro API; without it, the keyless public
-// endpoints (much lower rate limit, same data shape).
+// Which tier is used (paid key, free Demo key, or keyless) is decided in cgconfig.ts.
 
-const KEY = process.env.COINGECKO_API_KEY;
-// COINGECKO_BASE_URL exists so the test suite can point the app at a local mock. Leave it unset in production.
-const BASE =
-  process.env.COINGECKO_BASE_URL ?? (KEY ? "https://pro-api.coingecko.com/api/v3/onchain" : "https://api.geckoterminal.com/api/v2");
-export const COINGECKO_MODE: "keyed" | "keyless" = KEY ? "keyed" : "keyless";
-// Tokens priced per check: 30 per upstream call. Keyless stays at 3 calls because its rate limit is tight.
-export const MAX_TOKENS = KEY ? 300 : 90;
+const CONFIG = resolveCoinGecko(process.env);
+export const COINGECKO_MODE: CgMode = CONFIG.mode;
+export const MAX_TOKENS = CONFIG.maxTokens;
 const CHUNK = 30;
 
 export class UpstreamError extends Error {
@@ -30,13 +26,12 @@ async function cg<T>(path: string, ttlMs: number, retries = 2): Promise<T> {
   const hit = cache.get(path);
   if (hit && Date.now() - hit.at < ttlMs) return hit.data as T;
 
-  const headers: Record<string, string> = { accept: "application/json" };
-  if (KEY) headers["x-cg-pro-api-key"] = KEY;
+  const headers: Record<string, string> = { accept: "application/json", ...CONFIG.headers };
 
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
-      res = await fetch(BASE + path, { headers, cache: "no-store", signal: AbortSignal.timeout(8000) });
+      res = await fetch(CONFIG.base + path, { headers, cache: "no-store", signal: AbortSignal.timeout(8000) });
     } catch {
       if (hit) return hit.data as T; // serve stale rather than fail
       throw new UpstreamError("coingecko", 504, "CoinGecko did not answer in time.");
@@ -137,7 +132,7 @@ export async function getTokenMarkets(mints: string[]): Promise<MarketsResult> {
   if (chunks.length === 0) return { markets, covered };
   await load(chunks[0], 2);
   const rest = chunks.slice(1);
-  const width = KEY ? 4 : 1;
+  const width = CONFIG.parallel;
   for (let i = 0; i < rest.length; i += width) {
     const settled = await Promise.allSettled(rest.slice(i, i + width).map((c) => load(c, 0)));
     if (settled.some((r) => r.status === "rejected")) break;

@@ -13,7 +13,7 @@ interface ScanResult {
   tokensShown: number;
   emptyAccounts: number;
   nftLike: number;
-  dataMode: "keyed" | "keyless";
+  dataMode: "keyed" | "demo" | "keyless";
   asOf: string;
 }
 

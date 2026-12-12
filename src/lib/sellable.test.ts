@@ -73,6 +73,12 @@ test("isSolanaAddress", () => {
   assert.ok(!isSolanaAddress("0x52908400098527886E0F7030069857D2E4169EE7"));
   assert.ok(!isSolanaAddress("hello"));
   assert.ok(!isSolanaAddress("So1111111111111111111111111111111111111111O")); // O is not base58
+  assert.ok(isSolanaAddress("1".repeat(32)));
+  assert.ok(isSolanaAddress("2".repeat(44)));
+  assert.ok(!isSolanaAddress("1".repeat(31)), "too short");
+  assert.ok(!isSolanaAddress("2".repeat(45)), "too long");
+  for (const bad of ["0", "I", "l", " ", "/", "?", "%", "é"]) assert.ok(!isSolanaAddress("1".repeat(31) + bad), `rejects ${bad}`);
+  assert.ok(!isSolanaAddress(""));
 });
 
 test("assess: deep pool but almost no trading is downgraded to thin", () => {
@@ -119,4 +125,15 @@ test("formatUsd covers the ranges shown on screen", () => {
   assert.equal(formatUsd(99.5), "$99.50");
   assert.equal(formatUsd(0), "$0.00");
   assert.equal(formatUsd(2.2e-10), "$0.00");
+});
+
+test("issuer flags each add their own warning, and only their own", () => {
+  const freeze = "The issuer can freeze this token in your wallet.";
+  const mint = "The issuer can still create more of this token.";
+  const none = assess({ ...base }).reasons;
+  assert.ok(!none.includes(freeze) && !none.includes(mint));
+  const f = assess({ ...base, freezable: true }).reasons;
+  assert.ok(f.includes(freeze) && !f.includes(mint));
+  const m = assess({ ...base, mintable: true }).reasons;
+  assert.ok(m.includes(mint) && !m.includes(freeze));
 });

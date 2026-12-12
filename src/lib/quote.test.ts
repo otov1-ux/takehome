@@ -27,4 +27,8 @@ test("usdcToUsd", () => {
   assert.equal(usdcToUsd(0), 0);
   assert.equal(usdcToUsd(undefined), null);
   assert.equal(usdcToUsd("abc"), null);
+  assert.equal(usdcToUsd(-5), null);
+  assert.equal(usdcToUsd("-1"), null);
+  assert.equal(usdcToUsd(null), null);
+  assert.equal(usdcToUsd(""), null);
 });

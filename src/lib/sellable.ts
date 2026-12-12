@@ -79,7 +79,8 @@ export function formatAmount(n: number): string {
 
 export function assess(h: HoldingInput): Holding {
   const hasPrice = h.priceUsd !== null && Number.isFinite(h.priceUsd) && h.priceUsd > 0;
-  const paperUsd = hasPrice ? h.amount * (h.priceUsd as number) : 0;
+  const hasAmount = Number.isFinite(h.amount) && h.amount > 0;
+  const paperUsd = hasPrice && hasAmount ? h.amount * (h.priceUsd as number) : 0;
   const sellableUsd = estimateSellable(paperUsd, h.liquidityUsd);
   const keepRatio = paperUsd > 0 ? sellableUsd / paperUsd : 0;
   const reasons: string[] = [];

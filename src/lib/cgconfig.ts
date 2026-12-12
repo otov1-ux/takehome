@@ -24,24 +24,37 @@ type Env = Record<string, string | undefined>;
  * so a key can never be sent to another host from a deployment. (COINGECKO_KEYLESS_BASE_URL does the
  * same for the keyless fallback that is used when a key is refused; also test-only.)
  */
+const KEY_HOSTS = new Set(["pro-api.coingecko.com", "api.coingecko.com", "127.0.0.1", "localhost"]);
+
+/** A key is only ever attached for Coingecko's own hosts, or a mock on this machine. */
+export function mayCarryKey(base: string): boolean {
+  try {
+    return KEY_HOSTS.has(new URL(base).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function resolveCoinGecko(env: Env): CgConfig {
   const pro = env.COINGECKO_API_KEY?.trim();
   const demo = env.COINGECKO_DEMO_API_KEY?.trim();
   const override = env.VERCEL ? undefined : env.COINGECKO_BASE_URL?.trim() || undefined;
   if (pro) {
+    const base = override ?? "https://pro-api.coingecko.com/api/v3/onchain";
     return {
       mode: "keyed",
-      base: override ?? "https://pro-api.coingecko.com/api/v3/onchain",
-      headers: { "x-cg-pro-api-key": pro },
+      base,
+      headers: mayCarryKey(base) ? { "x-cg-pro-api-key": pro } : {},
       maxTokens: 300,
       parallel: 4,
     };
   }
   if (demo) {
+    const base = override ?? "https://api.coingecko.com/api/v3/onchain";
     return {
       mode: "demo",
-      base: override ?? "https://api.coingecko.com/api/v3/onchain",
-      headers: { "x-cg-demo-api-key": demo },
+      base,
+      headers: mayCarryKey(base) ? { "x-cg-demo-api-key": demo } : {},
       maxTokens: 150,
       parallel: 1,
     };

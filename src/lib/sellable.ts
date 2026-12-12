@@ -228,6 +228,29 @@ export function summarize(holdings: Holding[]): Summary {
 }
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-export function isSolanaAddress(s: string): boolean {
-  return BASE58.test(s);
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/** Right characters and length for a Solana key. Cheap check for values that come back from an RPC node. */
+export function looksLikeSolanaKey(s: unknown): s is string {
+  return typeof s === "string" && BASE58.test(s);
+}
+
+/** True only for base58 text that decodes to exactly 32 bytes, which is what a Solana address is. */
+export function isSolanaAddress(s: unknown): s is string {
+  if (typeof s !== "string" || !BASE58.test(s)) return false;
+  const radix = BigInt(58);
+  const zero = BigInt(0);
+  const byte = BigInt(8);
+  let n = zero;
+  for (const ch of s) n = n * radix + BigInt(ALPHABET.indexOf(ch));
+  let bytes = 0;
+  for (const ch of s) {
+    if (ch !== "1") break;
+    bytes += 1; // every leading "1" stands for one leading zero byte
+  }
+  while (n > zero) {
+    n >>= byte;
+    bytes += 1;
+  }
+  return bytes === 32;
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { UpstreamError, getTokenInfo } from "@/lib/coingecko";
 import { describeTokenInfo } from "@/lib/tokeninfo";
-import { isSolanaAddress } from "@/lib/sellable";
+import { looksLikeSolanaKey } from "@/lib/sellable";
 import { allow, clientIp } from "@/lib/ratelimit";
 
 // Extra facts about one token, asked for when its row is opened:
@@ -11,13 +11,14 @@ export const maxDuration = 20;
 
 export async function GET(request: Request) {
   if (!allow(`token:${clientIp(request)}`, 30, 60_000)) {
-    return NextResponse.json({ ok: false, reason: "busy" }, { status: 429 });
+    return NextResponse.json({ ok: false, reason: "busy" }, { status: 429, headers: { "Retry-After": "60" } });
   }
   const mint = new URL(request.url).searchParams.get("mint")?.trim() ?? "";
-  if (!isSolanaAddress(mint)) return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
+  if (!looksLikeSolanaKey(mint)) return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
 
   try {
-    const info = await getTokenInfo(mint);
+    // Stop before the 20 s the platform allows, so the answer is always ours.
+    const info = await getTokenInfo(mint, Date.now() + 15_000);
     return NextResponse.json(
       { ok: true, ...describeTokenInfo(info) },
       { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=600" } },

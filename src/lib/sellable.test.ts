@@ -89,6 +89,14 @@ test("isSolanaAddress", () => {
   assert.ok(isSolanaAddress("2".repeat(44)));
   assert.ok(!isSolanaAddress("1".repeat(31)), "too short");
   assert.ok(!isSolanaAddress("2".repeat(45)), "too long");
+  // right characters, wrong size: these do not decode to 32 bytes
+  assert.ok(isSolanaAddress("FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT"));
+  assert.ok(isSolanaAddress("31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX"));
+  assert.ok(isSolanaAddress("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"));
+  assert.ok(!isSolanaAddress("1BoatSLRHtKNngkdXEeobR76b53LETtpyT"), "a Bitcoin address is 25 bytes");
+  assert.ok(!isSolanaAddress("z".repeat(44)), "33 bytes");
+  assert.ok(!isSolanaAddress("FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng"), "a truncated paste");
+  assert.ok(!isSolanaAddress({ toString: () => "So11111111111111111111111111111111111111112" }), "not a string");
   for (const bad of ["0", "I", "l", " ", "/", "?", "%", "é"]) assert.ok(!isSolanaAddress("1".repeat(31) + bad), `rejects ${bad}`);
   assert.ok(!isSolanaAddress(""));
 });

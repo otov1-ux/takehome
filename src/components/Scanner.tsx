@@ -127,7 +127,8 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
   const s = result?.summary;
   const pct = s ? Math.round(s.keepRatio * 100) : 0;
   // Tokens that show a price but can't be sold stay in the main list: they are the point.
-  const isDead = (h: Holding) => h.paperUsd < 0.005;
+  // So do tokens the chain itself blocks, priced or not.
+  const isDead = (h: Holding) => h.paperUsd < 0.005 && h.verdict !== "blocked";
   const busy = state === "loading";
   const capped = result ? result.tokensFound - result.tokensShown : 0;
   const live = result?.holdings.filter((h) => !isDead(h)) ?? [];

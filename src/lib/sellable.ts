@@ -55,7 +55,8 @@ export function estimateSellable(paperUsd: number, liquidityUsd: number | null):
 
 export function formatUsd(n: number): string {
   const abs = Math.abs(n);
-  const digits = abs >= 1000 ? 0 : abs >= 1 ? 2 : abs >= 0.01 ? 2 : 4;
+  // Whole dollars from $100 up: these are estimates, and cents there would be false precision.
+  const digits = abs >= 100 ? 0 : abs >= 0.01 ? 2 : 4;
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: Math.min(digits, 2) });
 }
 

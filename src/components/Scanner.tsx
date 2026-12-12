@@ -131,6 +131,13 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
   const live = result?.holdings.filter((h) => !isDead(h)) ?? [];
   const dead = result?.holdings.filter(isDead) ?? [];
   const toggle = (mint: string) => setOpen(open === mint ? null : mint);
+  // Read out by screen readers: this element is always on the page, so changes to it are announced.
+  const announcement =
+    state === "loading"
+      ? "Reading the wallet and pricing its tokens…"
+      : state === "done" && s
+        ? `Done. Paper value ${formatUsd(s.paperUsd)}. Sellable now, estimated: ${formatUsd(s.sellableUsd)}.`
+        : "";
 
   return (
     <div className="w-full">
@@ -192,6 +199,10 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
         {wallets.length === 0 && <span>No wallet needed: any public address works.</span>}
       </div>
 
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
+
       {state === "error" && (
         <p role="alert" className="mt-6 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {error}
@@ -199,8 +210,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
       )}
 
       {state === "loading" && (
-        <div role="status" className="mt-6 animate-pulse space-y-3">
-          <span className="sr-only">Reading the wallet and pricing its tokens…</span>
+        <div aria-hidden="true" className="mt-6 animate-pulse space-y-3">
           <div className="h-32 rounded-2xl bg-white/5" />
           <div className="h-14 rounded-xl bg-white/5" />
           <div className="h-14 rounded-xl bg-white/5" />
@@ -208,10 +218,12 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
       )}
 
       {state === "done" && result && s && (
-        <section className="mt-6" aria-live="polite">
+        <section className="mt-6" aria-label="Result">
           <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
             <div className="flex items-center justify-between gap-3">
-              <p className="text-xs uppercase tracking-wide text-white/50">Wallet {short(result.address)}</p>
+              <p className="text-xs text-white/50">
+                <span className="uppercase tracking-wide">Wallet</span> <span className="font-mono">{short(result.address)}</span>
+              </p>
               <button
                 type="button"
                 onClick={() => void copyLink()}
@@ -277,7 +289,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
           )}
 
           <details className="mt-4 text-xs text-white/60">
-            <summary className="cursor-pointer">How is &quot;sellable&quot; worked out?</summary>
+            <summary className="cursor-pointer py-1">How is &quot;sellable&quot; worked out?</summary>
             <p className="mt-2">
               For each token we take its total pool liquidity and estimate how far the price would fall if this wallet sold everything at
               once. The model is tuned against live swap quotes to err on the cautious side. A token that traded less in 24 hours than the
@@ -294,7 +306,12 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
       )}
 
       <p className="mt-8 text-xs text-white/60">
-        <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+        <a
+          href="https://www.coingecko.com/en/api"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-block py-1 underline underline-offset-2"
+        >
           Data by Coingecko API
         </a>
       </p>

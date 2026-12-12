@@ -115,6 +115,8 @@ test("formatAmount keeps dust visible and big numbers short", () => {
 test("formatUsd covers the ranges shown on screen", () => {
   assert.equal(formatUsd(31_525.4), "$31,525");
   assert.equal(formatUsd(5.337), "$5.34");
+  assert.equal(formatUsd(878.05), "$878");
+  assert.equal(formatUsd(99.5), "$99.50");
   assert.equal(formatUsd(0), "$0.00");
   assert.equal(formatUsd(2.2e-10), "$0.00");
 });

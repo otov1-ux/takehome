@@ -9,7 +9,7 @@ Takehome checks a Solana wallet before you sell. It shows two numbers side by si
 - **Checks read from the chain.** A token that is frozen in the wallet, paused by its issuer, or built so it can't be moved counts as $0. A token that takes a fee on every transfer has the fee taken off.
 - **An estimate you can check, and a way to act on it.** See what selling 25%, 50% or all of a token would do, ask Jupiter for a live quote for the same amount, or check the largest holdings in one tap. To sell, a link opens the token on Jupiter, where you choose the amount and approve the sale in your own wallet.
 
-**Try it:** https://sellable-mindduel.vercel.app · **Demo video (under 3 minutes):** [video URL]
+**Try it:** https://takehome-app.vercel.app · **Demo video (under 3 minutes):** [video URL]
 
 Built for Long Tail, the Coingecko API hackathon on Solana run with Superteam (Consumer Apps track). First commit 7 Dec 2026, 22:43 UTC (8 Dec in Bulgaria). Nothing here predates the hackathon.
 

@@ -62,6 +62,8 @@ function isScanResult(v: unknown): v is ScanResult {
 }
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+/** U+2060: no line break on either side of it. */
+const WORD_JOINER = String.fromCharCode(0x2060);
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 export default function Scanner({ initialAddress = "", siteUrl = "" }: { initialAddress?: string; siteUrl?: string }) {
@@ -507,11 +509,11 @@ function Credit({ keyless, roomy = false }: { keyless: boolean; roomy?: boolean 
         <>
           {" "}
           {/* A word joiner on each side keeps the brackets on the same line as the link. */}
-          {"(\u2060"}
+          {`(${WORD_JOINER}`}
           <a href="https://www.geckoterminal.com" target="_blank" rel="noopener noreferrer" className={link}>
             on-chain data provided by GeckoTerminal
           </a>
-          {"\u2060)"}
+          {`${WORD_JOINER})`}
         </>
       )}
     </>

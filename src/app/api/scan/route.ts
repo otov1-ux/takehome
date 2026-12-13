@@ -18,7 +18,7 @@ const HONEYPOT_CHECKS = { keyed: 5, demo: 2, keyless: 0 } as const;
 // the same answer, and at most a minute old. The example wallets, which many visitors open at once, are kept
 // for longer so they do not use up the price data allowance; the screen shows when the balances were read.
 const CACHE_WALLET = "public, s-maxage=30, stale-while-revalidate=30";
-const CACHE_EXAMPLE = "public, s-maxage=300, stale-while-revalidate=600";
+const CACHE_EXAMPLE = "public, s-maxage=3600, stale-while-revalidate=86400";
 // An answer with tokens missing because a price call failed part-way is never kept: the next request should
 // get the chance to do better. One made while the key is set aside for a moment is kept only briefly.
 const CACHE_NEVER = "no-store";

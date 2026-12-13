@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   IMPACT_K,
+  almostNoMarket,
   assess,
   estimateSellable,
   formatAmount,
@@ -281,4 +282,19 @@ test("thin and hard markets say how big a sale stays near a 5% loss", () => {
   // No such line when the whole holding is already smaller than that piece, or the holding is small next to its market.
   assert.equal(assess({ ...base, amount: 100, liquidityUsd: 3000 }).advice, null);
   assert.equal(assess(base).advice, null);
+});
+
+test("almost no market: a hard-to-sell holding whose sale would keep under 5% of its paper value", () => {
+  // DacityCoin in example 3 on 13 Dec: $11,553 on paper, $2.48 in its pools.
+  const dust = { verdict: "hard" as const, paperUsd: 11553, liquidityUsd: 2.48 };
+  assert.equal(almostNoMarket(dust), true);
+  // BULLISH in example 1: $11,344 on paper, $45,424 in its pools, keeps about 73%.
+  assert.equal(almostNoMarket({ verdict: "hard", paperUsd: 11344, liquidityUsd: 45424 }), false);
+  // Just either side of 5%: pools of about 7.9% of the holding.
+  assert.equal(almostNoMarket({ verdict: "hard", paperUsd: 1000, liquidityUsd: 78 }), true);
+  assert.equal(almostNoMarket({ verdict: "hard", paperUsd: 1000, liquidityUsd: 80 }), false);
+  // Only a "Hard to sell" verdict is renamed; the others already say what they mean.
+  for (const verdict of ["easy", "thin", "none", "blocked"] as const) assert.equal(almostNoMarket({ ...dust, verdict }), false, verdict);
+  assert.equal(almostNoMarket({ ...dust, paperUsd: 0 }), false);
+  assert.equal(almostNoMarket({ ...dust, liquidityUsd: null }), true);
 });

@@ -81,6 +81,17 @@ export function estimateSellable(paperUsd: number, liquidityUsd: number | null):
   return paperUsd / (1 + (IMPACT_K * paperUsd) / liquidityUsd);
 }
 
+/**
+ * A "Hard to sell" token whose market is so small next to this holding that selling all of it would get back
+ * under 5% of its paper value. The screen calls it "Almost no market" and offers no sell link. Only the words
+ * change: the totals already count the estimate.
+ */
+export function almostNoMarket(h: Pick<Holding, "verdict" | "paperUsd" | "liquidityUsd">): boolean {
+  return h.verdict === "hard" && h.paperUsd > 0 && estimateSellable(h.paperUsd, h.liquidityUsd) / h.paperUsd < 0.05;
+}
+
+export const ALMOST_NO_MARKET_ADVICE = "Count it as close to $0: selling all of it would get back less than 5% of its paper value.";
+
 export function formatUsd(n: number): string {
   if (n === 0) return "$0";
   const abs = Math.abs(n);

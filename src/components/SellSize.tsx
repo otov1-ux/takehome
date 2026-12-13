@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { estimateSellable, formatUsd, type Holding } from "@/lib/sellable";
+import { almostNoMarket, estimateSellable, formatUsd, type Holding } from "@/lib/sellable";
 import type { QuoteResult } from "@/lib/quote";
 import { jupiterSellLink } from "@/lib/links";
 
@@ -30,8 +30,8 @@ export default function SellSize({ h }: { h: Holding }) {
   const out = estimateSellable(paper * afterFee, h.liquidityUsd);
   const lost = Math.max(paper - out, 0);
   const current = quote && quote.share === share ? quote : null;
-  // Where a sale could actually be made. Not offered when the estimate says there is nobody to sell to.
-  const sellLink = h.verdict === "none" ? null : jupiterSellLink(h.mint);
+  // Where a sale could actually be made. Not offered when the estimate says there is nobody, or almost nobody, to sell to.
+  const sellLink = h.verdict === "none" || almostNoMarket(h) ? null : jupiterSellLink(h.mint);
 
   async function check() {
     if (current?.state === "loading") return;

@@ -76,6 +76,16 @@ test.describe("each token's largest market (Coingecko's top pool)", () => {
     await expect(r.getByRole("link", { name: "See this market on GeckoTerminal" })).toHaveCount(0);
   });
 
+  test("a holding far bigger than its market is called Almost no market: count it as close to $0, no sell link, no market facts", async ({ page }) => {
+    await scan(page, W.market);
+    const r = await openRow(page, "DUST");
+    await expect(rowChip(r)).toHaveText("Almost no market");
+    await expect(r).toContainText("Count it as close to $0: selling all of it would get back less than 5% of its paper value.");
+    await expect(r).not.toContainText("Smaller sales lose less");
+    await expect(market(r)).toHaveCount(0);
+    await expect(r.getByRole("link", { name: "open this token on Jupiter" })).toHaveCount(0);
+  });
+
   test("a hostile pool name is shown as plain text; odd figures and a bad pool address are left out", async ({ page }) => {
     await scan(page, W.market);
     const r = await openRow(page, "MKTD");

@@ -3,7 +3,7 @@ import { DEMO_URL, addressInput, check, checkButton, errorAlert, expect, hasHori
 import { W } from "./scenarios.mjs";
 import { injectWallets, unregisterWallet, walletHandle } from "./wallets";
 
-const NO_WALLET_NEEDED = "New here? Tap an example. To check your own, paste your wallet's address (the wallet's, not a token's): in a wallet app it is under Receive. Nothing to connect, nothing to sign. The examples are real public wallets, chosen because they show the gap clearly.";
+const NO_WALLET_NEEDED = "New here? Tap an example. To check your own, paste your wallet's address (the wallet's, not a token's): in a wallet app it is under Receive. Nothing to connect, nothing to sign. The examples are real public wallets, chosen because they show the gap clearly. A wallet of SOL, USDC and other large tokens will read close to 100%: the gap is in small tokens.";
 const NO_ADDRESS = "That wallet didn't share a Solana address.";
 const NOT_CONNECTED = "The wallet didn't connect. Nothing was changed.";
 const ETH = "0x52908400098527886E0F7030069857D2E4169EE7";

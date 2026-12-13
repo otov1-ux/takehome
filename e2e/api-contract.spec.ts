@@ -305,7 +305,7 @@ test.describe("GET /api/token: contract", () => {
     // One holder, who owns all of it; not a honeypot. (Not CONC: chain-checks.spec.ts counts that token's first lookup.)
     const res = await request.get(`/api/token?mint=${M.oneHolder}`);
     expect(res.status()).toBe(200);
-    expect(res.headers()["cache-control"]).toBe("public, s-maxage=600, stale-while-revalidate=600");
+    expect(res.headers()["cache-control"]).toBe("public, s-maxage=3600, stale-while-revalidate=86400");
     expect(await res.json()).toEqual({
       ok: true,
       warning: null,

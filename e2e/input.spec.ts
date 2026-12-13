@@ -22,7 +22,7 @@ test.describe("address input", () => {
     await expect(checkButton(page)).toHaveText("Check wallet");
     expect(EXAMPLES).toHaveLength(3);
     for (const ex of EXAMPLES) await expect(page.getByRole("button", { name: ex.label, exact: true })).toBeEnabled();
-    await expect(page.getByText("New here? Tap an example. To check your own, paste your wallet's address (the wallet's, not a token's): in a wallet app it is under Receive. Nothing to connect, nothing to sign. The examples are real public wallets, chosen because they show the gap clearly.")).toBeVisible();
+    await expect(page.getByText("New here? Tap an example. To check your own, paste your wallet's address (the wallet's, not a token's): in a wallet app it is under Receive. Nothing to connect, nothing to sign. The examples are real public wallets, chosen because they show the gap clearly. A wallet of SOL, USDC and other large tokens will read close to 100%: the gap is in small tokens.")).toBeVisible();
     const credit = page.getByRole("link", { name: "Data by Coingecko API" });
     await expect(credit).toBeVisible();
     await expect(credit).toHaveAttribute("href", /^https:\/\/www\.coingecko\.com\/en\/api/);

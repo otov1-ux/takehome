@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     const info = await getTokenInfo(mint, Date.now() + 15_000);
     return NextResponse.json(
       { ok: true, ...describeTokenInfo(info) },
-      { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=600" } },
+      { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
     );
   } catch (e) {
     if (e instanceof UpstreamError) {

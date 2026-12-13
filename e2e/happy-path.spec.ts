@@ -246,7 +246,7 @@ test.describe("happy path: one wallet with every kind of holding", () => {
     await method.locator("summary").click();
     await expect(method.locator("p")).toBeVisible();
     await expect(method.locator("p")).toContainText(
-      "The estimate is tuned against live quotes to lean cautious on large holdings. On a few dollars in a small market a real sale has paid up to about a tenth less. It can still be wrong.",
+      "The estimate is tuned against live quotes to lean cautious on large holdings. On a few dollars in a small market, live quotes have come in up to about a tenth lower. It can still be wrong.",
     );
 
     // Without a key the data comes from Coingecko's keyless onchain API, served by GeckoTerminal: both are credited.
@@ -267,7 +267,7 @@ test.describe("happy path: one wallet with every kind of holding", () => {
     for (const ex of EXAMPLES) {
       const res = await request.get(`/api/scan?address=${ex.address}`);
       expect(res.status()).toBe(200);
-      expect(res.headers()["cache-control"]).toBe("public, s-maxage=300, stale-while-revalidate=600");
+      expect(res.headers()["cache-control"]).toBe("public, s-maxage=3600, stale-while-revalidate=86400");
     }
     // An error is never kept.
     const bad = await request.get("/api/scan?address=nope");

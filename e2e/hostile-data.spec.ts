@@ -251,10 +251,11 @@ test.describe("hostile numbers", () => {
 
     const big = row(page, "NBIG");
     await expect(rowAmounts(big)).toHaveText("est. $666,667of $999T+");
-    await expect(rowChip(big)).toHaveText("Hard to sell");
+    // A market of $1,000,000 against a holding of a thousand trillion dollars: a sale would keep almost nothing.
+    await expect(rowChip(big)).toHaveText("Almost no market");
     const both = row(page, "NBOTH");
     await expect(rowAmounts(both)).toHaveText("est. $666,667of $999T+");
-    await expect(rowChip(both)).toHaveText("Hard to sell");
+    await expect(rowChip(both)).toHaveText("Almost no market");
 
     const json = await (await request.get(`/api/scan?address=${W.hostileNum}`)).json();
     for (const h of json.holdings) {

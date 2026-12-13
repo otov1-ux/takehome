@@ -302,7 +302,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
       <p className="mt-2 text-xs text-white/60">
         New here? Tap an example. To check your own, paste your wallet&apos;s address (the wallet&apos;s, not a token&apos;s): in a
         wallet app it is under Receive. Nothing to connect, nothing to sign. The examples are real public wallets, chosen because
-        they show the gap clearly.
+        they show the gap clearly. A wallet of SOL, USDC and other large tokens will read close to 100%: the gap is in small tokens.
       </p>
 
       {recent.length > 0 && (
@@ -447,7 +447,7 @@ export default function Scanner({ initialAddress = "" }: { initialAddress?: stri
               <p className="mt-2">
                 For each token we look at how much of it sits in its trading pools and estimate how far the price would fall if this wallet
                 sold everything at once. The estimate is tuned against live quotes to lean cautious on large holdings. On a few dollars
-                in a small market a real sale has paid up to about a tenth less. It can still be wrong. A token that looks easy to sell
+                in a small market, live quotes have come in up to about a tenth lower. It can still be wrong. A token that looks easy to sell
                 but traded less in the last 24 hours than the wallet holds is marked Thin market. A token that is frozen in the wallet,
                 built so it can&apos;t be moved, or flagged by Coingecko as a trap counts as $0. To check the estimate against the
                 market, open a token and tap &quot;Check a live quote&quot;.

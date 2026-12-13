@@ -77,9 +77,9 @@ function readExamples() {
     // fall through to the list below
   }
   return [
-    { label: "Example: a big position in a small market", address: "6hd3EZGma9PL89gjRavdgE47U4m8aqooiQMdM25DTAgw" },
-    { label: "Example: a price with no market behind it", address: "31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX" },
-    { label: "Example: a frozen token", address: "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT" },
+    { label: "Example: a lot of one small token", address: "6hd3EZGma9PL89gjRavdgE47U4m8aqooiQMdM25DTAgw" },
+    { label: "Example: a big price with no real market", address: "31wwERWKKWF1fGBsAdVvAXSe6ksoiao7zfRQX3ZbRVvX" },
+    { label: "Example: a token frozen in its wallet", address: "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT" },
   ];
 }
 /** The three example buttons: [0] a thin market (the mock answers it slowly), [1] a fake price, [2] a frozen token. */
@@ -98,6 +98,9 @@ export const W = {
   powers: addr("Powers", "Powr"),
   facts: addr("Facts", "Fact"),
   trap: addr("Trap", "Trap"),
+  trapDemo: addr("TrapDemo", "TrpD"),
+  market: addr("Market", "Mrkt"),
+  frozenLast: addr("FrozenLast", "FrLa"),
   largest: addr("Largest", "Larg"),
   cap45: addr("Cap45", "45xx"),
   cap120: addr("Cap12o", "12ox"),
@@ -190,6 +193,16 @@ export const M = {
   factsBusy: m("FactsBusy", "Fbsy"),
   factsDown: m("FactsDown", "Fdwn"),
   factsSlow: m("FactsS1ow", "Fs1o"),
+  // the honeypot check a Demo key makes during the wallet check (its own tokens, so call counts elsewhere stay exact)
+  demoTrap: m("DemoTrap", "Dtrp"),
+  demoPlain: m("DemoP1ain", "Dp1n"),
+  demoFake: m("DemoFake", "Dfak"),
+  // each token's largest market (Coingecko's "top pool")
+  mktBusy: m("MktBusy", "Mbsy"),
+  mktQuiet: m("MktQuiet", "Mqui"),
+  mktQuoteSide: m("MktQuoteSide", "Mqsd"),
+  mktHostile: m("MktHosti1e", "Mhos"),
+  mktBadAddress: m("MktBadAddress", "Mbad"),
   // the wallet-wide live check
   bigA: m("BigA", "BigA"),
   bigB: m("BigB", "BigB"),
@@ -280,6 +293,7 @@ export const M = {
  * @property {boolean} [mint] the mint has a mint authority
  * @property {boolean} [token2022]
  * @property {{ feeBps?: number, feeMaxRaw?: string, nonTransferable?: boolean, delegate?: boolean, hook?: boolean, pausable?: boolean, paused?: boolean }} [ext] Token-2022 extensions on the mint
+ * @property {{ address: string, name?: string, dex?: string, created?: string, buyers?: number, sellers?: number, change?: string, quoteSide?: boolean, attrs?: Record<string, unknown> }} [pool] the token's largest market, sent when the price request says ?include=top_pools. `quoteSide`: the token is the pool's second token
  * @property {{ holders?: number | null, top10?: string | null, honeypot?: boolean | "unknown" }} [info] Coingecko "token info": who holds it, honeypot flag. Without it the token has no info page (404).
  * @property {{ kind: string, status?: number, ms?: number }} [infoTrouble] how the token-info call misbehaves
  * @property {{ kind: string, status?: number, ms?: number, retryAfter?: string }} [cg] how Coingecko misbehaves for any price request naming this mint
@@ -361,6 +375,23 @@ export const MINTS = {
   [M.honeypot]: plain("HPOT", "Honeypot Token", { info: { holders: 4321, top10: "97.4", honeypot: true } }),
   [M.concentrated]: plain("CONC", "Concentrated Token", { info: { holders: 12345, top10: "87.2", honeypot: false } }),
   [M.spread]: plain("SPRD", "Widely Held Token", { info: { holders: 250000, top10: "12.4", honeypot: "unknown" } }),
+  [M.demoTrap]: plain("DTRP", "Demo Trap", { info: { holders: 50, top10: "99.9", honeypot: true } }),
+  [M.demoPlain]: plain("DPLN", "Demo Plain", { info: { holders: 900, top10: "20", honeypot: false } }),
+  // A made-up price with almost nothing behind it: the largest paper value in its wallet, and no reason to spend a lookup on.
+  [M.demoFake]: plain("DFAK", "Demo Fake Price", { reserve: "0.47", vol: "0", info: { holders: 3, top10: "100", honeypot: true } }),
+  [M.mktBusy]: plain("MKTA", "Market Busy", { pool: { address: addr("Poo1Busy", "Pbsy"), dex: "pumpswap", created: "2025-10-02T14:13:26Z", buyers: 123, sellers: 157, change: "31.199" } }),
+  [M.mktQuiet]: plain("MKTB", "Market Quiet", { pool: { address: addr("Poo1Quiet", "Pqui"), dex: "raydium-clmm", buyers: 0, sellers: 0, change: "-4.479" } }),
+  [M.mktQuoteSide]: plain("MKTC", "Market Quote Side", { pool: { address: addr("Poo1QuoteSide", "Pqsd"), name: "SOL / MKTC", quoteSide: true, buyers: 5, sellers: 5, change: "12" } }),
+  [M.mktHostile]: plain("MKTD", "Market Hostile", {
+    pool: {
+      address: addr("Poo1Hosti1e", "Phos"),
+      name: "\u202e<b>EVIL</b>\u0007 / SOL",
+      dex: "<script>alert(1)</script>",
+      created: "soon",
+      attrs: { transactions: { h24: { buyers: -3, sellers: "9" } }, price_change_percentage: { h24: "abc" } },
+    },
+  }),
+  [M.mktBadAddress]: plain("MKTE", "Market Bad Address", { pool: { address: "https://evil.example/pool", buyers: 1, sellers: 1 } }),
   [M.oneHolder]: plain("ONE", "One Holder", { info: { holders: 1, top10: "100", honeypot: false } }),
   [M.factsBusy]: plain("FBSY", "Facts Busy", { infoTrouble: { kind: "status", status: 429 } }),
   [M.factsDown]: plain("FDWN", "Facts Down", { infoTrouble: { kind: "status", status: 500 } }),
@@ -642,6 +673,14 @@ export const WALLETS = {
   },
   [W.bigFake]: { lamports: "10000000", accounts: [[M.spam, "5000000000"]] },
   [W.trap]: { lamports: "1000000000", accounts: [[M.honeypot, "1000"], [M.concentrated, "1000"]] },
+  // $31,502 of a fake-priced token (est. $0), $1,000 of a flagged token and $500 of an ordinary one.
+  [W.trapDemo]: { lamports: "1000000000", accounts: [[M.demoFake, "31502"], [M.demoTrap, "1000"], [M.demoPlain, "500"]] },
+  [W.market]: {
+    lamports: "1000000000",
+    accounts: [[M.mktBusy, "1000"], [M.mktQuiet, "1000"], [M.mktQuoteSide, "1000"], [M.mktHostile, "1000"], [M.mktBadAddress, "1000"]],
+  },
+  // 100 ordinary tokens and then one that is frozen in the wallet: past the keyless limit of 89 in the order Solana gives them.
+  [W.frozenLast]: { lamports: "1000000000", bulk: { tag: "K", count: 100, uiAmount: "10" }, accounts: [[M.frozen, "1000", "frozen"]] },
   [W.whale]: { lamports: "1000000000", accounts: [[M.blue, "12345678"]] },
   [W.badTypes]: { lamports: "1000000000", accounts: [[M.tNumberSymbol, "1000"]] },
 
@@ -661,7 +700,7 @@ export const WALLETS = {
       [M.quiet, "100"],
       [M.fake, "33872980"],
       [M.frozen, "1000", "frozen"],
-      [M.concentrated, "1000"],
+      [M.spread, "1000"], // holder facts; not CONC, whose first lookup chain-checks.spec.ts counts
       [M.noPrice, "1000"],
       [M.unlisted, "5000"],
     ],

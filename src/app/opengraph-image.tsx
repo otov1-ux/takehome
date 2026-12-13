@@ -26,18 +26,18 @@ export default function OpengraphImage() {
           <div style={{ display: "flex", fontSize: 24, color: "#9aa0a6" }}>Data by Coingecko API</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", fontSize: 76, fontWeight: 600, lineHeight: 1.1 }}>How much of your wallet</div>
-          <div style={{ display: "flex", fontSize: 76, fontWeight: 600, lineHeight: 1.1 }}>could you actually sell?</div>
+          <div style={{ display: "flex", fontSize: 64, fontWeight: 600, lineHeight: 1.1 }}>How much of your Solana wallet</div>
+          <div style={{ display: "flex", fontSize: 64, fontWeight: 600, lineHeight: 1.1 }}>could you actually sell?</div>
         </div>
         <div style={{ display: "flex" }}>
           <div style={{ display: "flex", gap: 64 }}>
             <div style={{ display: "flex", flexDirection: "column" }}>
               <div style={{ display: "flex", fontSize: 26, color: "#9aa0a6" }}>Paper value</div>
-              <div style={{ display: "flex", fontSize: 40, fontWeight: 600 }}>last price × balance</div>
+              <div style={{ display: "flex", fontSize: 34, fontWeight: 600 }}>last traded price × balance</div>
             </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
               <div style={{ display: "flex", fontSize: 26, color: "#9aa0a6" }}>Sellable now (est.)</div>
-              <div style={{ display: "flex", fontSize: 40, fontWeight: 600, color: "#6ee7b7" }}>what the market could pay</div>
+              <div style={{ display: "flex", fontSize: 34, fontWeight: 600, color: "#6ee7b7" }}>what the market could pay</div>
             </div>
           </div>
         </div>

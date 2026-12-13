@@ -18,7 +18,7 @@ export interface MintFlags {
   paused: boolean;
   /** Token-2022: transfers can be paused. */
   pausable: boolean;
-  /** Token-2022: a fixed party can move or burn the token in any wallet. */
+  /** Token-2022: someone chosen by the issuer can move or burn the token in any wallet. */
   permanentDelegate: boolean;
   /** Token-2022: every transfer runs a program chosen by the issuer. */
   transferHook: boolean;

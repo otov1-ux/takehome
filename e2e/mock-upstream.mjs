@@ -4,7 +4,8 @@
 //
 //   POST /rpc                                           Solana JSON-RPC (getBalance, getTokenAccountsByOwner,
 //                                                       getMultipleAccounts, getTokenSupply)
-//   GET  /cg/networks/solana/tokens/multi/{mints}       Coingecko onchain "tokens multi" (prices, reserves, volume)
+//   GET  /cg/networks/solana/tokens/multi/{mints}       Coingecko onchain "tokens multi" (prices, reserves, volume;
+//                                                        with ?include=top_pools also each token's largest market)
 //   GET  /cg/networks/solana/tokens/{mint}/info         Coingecko onchain "token info" (holders, honeypot flag)
 //   GET  /jup/swap/v2/order?inputMint=&outputMint=&amount=   Jupiter Swap v2 order (quote only)
 //
@@ -20,7 +21,7 @@
 // Run on its own:  node e2e/mock-upstream.mjs [--port 3209]
 
 import http from "node:http";
-import { ICON_HOST, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, WALLETS, mintDef, walletAccounts } from "./scenarios.mjs";
+import { ICON_HOST, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, WALLETS, WSOL, mintDef, walletAccounts } from "./scenarios.mjs";
 
 const argPort = process.argv.indexOf("--port");
 const PORT = Number(argPort > -1 ? process.argv[argPort + 1] : (process.env.MOCK_PORT ?? 3209));
@@ -332,7 +333,36 @@ function cgRow(address) {
       market_cap_usd: null,
       ...(d.attrs ?? {}),
     },
-    relationships: { top_pools: { data: [] } },
+    relationships: { top_pools: { data: d.pool ? [{ id: `solana_${d.pool.address}`, type: "pool" }] : [] } },
+  };
+}
+
+/**
+ * The token's largest market, as Coingecko sends it in `included` when the request says ?include=top_pools.
+ * @param {string} address
+ */
+function cgPool(address) {
+  const d = mintDef(address);
+  const p = d && !d.cgOmit ? d.pool : undefined;
+  if (!p) return null;
+  const token = { data: { id: `solana_${address}`, type: "token" } };
+  const other = { data: { id: `solana_${WSOL}`, type: "token" } };
+  return {
+    id: `solana_${p.address}`,
+    type: "pool",
+    attributes: {
+      address: p.address,
+      name: p.name ?? `${d.symbol ?? "UNNAMED"} / SOL`,
+      pool_created_at: p.created ?? null,
+      base_token_price_usd: d.price ?? null,
+      reserve_in_usd: d.reserve ?? null,
+      price_change_percentage: { m5: "0", h1: "0", h6: "0", h24: p.change ?? "0" },
+      transactions: { h24: { buys: (p.buyers ?? 0) * 2, sells: (p.sellers ?? 0) * 2, buyers: p.buyers ?? 0, sellers: p.sellers ?? 0 } },
+      volume_usd: { h24: d.vol ?? null },
+      ...(p.attrs ?? {}),
+    },
+    // `quoteSide`: the token is the pool's second token, as SOL or a dollar coin usually is.
+    relationships: { base_token: p.quoteSide ? other : token, quote_token: p.quoteSide ? token : other, dex: { data: { id: p.dex ?? "raydium", type: "dex" } } },
   };
 }
 
@@ -340,10 +370,11 @@ function cgRow(address) {
  * @param {http.IncomingMessage} req
  * @param {http.ServerResponse} res
  * @param {string} list
+ * @param {string | null} include the request's ?include= value
  */
-async function handleCoinGecko(req, res, list) {
+async function handleCoinGecko(req, res, list, include) {
   const addresses = decodeURIComponent(list).split(",");
-  const entry = record({ kind: "cg", addresses, count: addresses.length, ...cgKey(req), accept: req.headers.accept ?? null, status: 200 });
+  const entry = record({ kind: "cg", addresses, count: addresses.length, include, ...cgKey(req), accept: req.headers.accept ?? null, status: 200 });
   if (entry.apiKey === "refused-key") {
     entry.status = 401;
     return sendJson(res, 401, { status: { error_code: 10002, error_message: "API Key Missing or Invalid" } });
@@ -354,7 +385,8 @@ async function handleCoinGecko(req, res, list) {
   }
   const triggerMint = addresses.find((a) => mintDef(a)?.cg);
   const b = triggerMint ? mintDef(triggerMint)?.cg : undefined;
-  const rows = () => ({ data: addresses.map(cgRow).filter(Boolean) });
+  const withPools = include === "top_pools";
+  const rows = () => ({ data: addresses.map(cgRow).filter(Boolean), ...(withPools ? { included: addresses.map(cgPool).filter(Boolean) } : {}) });
   if (!b) return sendJson(res, 200, rows());
 
   entry.behaviour = b.kind;
@@ -556,7 +588,7 @@ const server = http.createServer((req, res) => {
       .then(() => {
         if (req.method === "POST" && path === "/rpc") return handleRpc(res, body);
         const multi = path.match(/^\/cg\/networks\/solana\/tokens\/multi\/(.+)$/);
-        if (req.method === "GET" && multi) return handleCoinGecko(req, res, multi[1]);
+        if (req.method === "GET" && multi) return handleCoinGecko(req, res, multi[1], url.searchParams.get("include"));
         const info = path.match(/^\/cg\/networks\/solana\/tokens\/([^/]+)\/info$/);
         if (req.method === "GET" && info) return handleTokenInfo(req, res, decodeURIComponent(info[1]));
         if (req.method === "GET" && path === "/jup/swap/v2/order") return handleJupiter(req, res, url);

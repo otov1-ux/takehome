@@ -2,6 +2,7 @@ import "server-only";
 import { resolveCoinGecko, type CgConfig, type CgMode } from "./cgconfig";
 import { allowGlobal } from "./ratelimit";
 import { parseTokenInfo, type TokenInfo } from "./tokeninfo";
+import { parseTopPools, type TopPool } from "./toppool";
 import { cleanText, safeImageUrl } from "./untrusted";
 
 // Coingecko onchain data, server-side only. The key never reaches the browser.
@@ -23,6 +24,14 @@ const STALE_MAX_MS = 10 * 60_000;
  * It keeps a burst of visitors (or one script) under the plan's own limit: 500 a minute on Analyst, about 30 on Demo.
  */
 const KEYED_CALLS_PER_MIN: Record<CgMode, number> = { keyed: 300, demo: 25, keyless: Number.POSITIVE_INFINITY };
+/**
+ * Of that ceiling, the most that "optional" lookups may use (the honeypot check during a wallet check).
+ * With a paid key and 20 checks a minute per visitor, 10 price calls each, this keeps one visitor under the
+ * ceiling. On the Demo plan it leaves most of the small allowance to the price calls every check needs.
+ */
+const OPTIONAL_CALLS_PER_MIN: Record<CgMode, number> = { keyed: 60, demo: 8, keyless: 0 };
+/** True while the configured key is set aside for a while (blocked, out of calls, or at this server's ceiling). */
+export const keyPausedForNow = (): boolean => active() !== chosen && Number.isFinite(keyPausedUntil);
 
 /** Carry on without the key for a while, rather than failing every check. The key itself is never logged. */
 function pauseKey(ms: number, why: string): void {
@@ -44,8 +53,12 @@ export class UpstreamError extends Error {
 const cache = new Map<string, { at: number; data: unknown }>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** `deadline` is a clock time (ms): no attempt starts or runs past it. */
-async function cg<T>(path: string, ttlMs: number, retries = 2, deadline: number = Date.now() + 20_000): Promise<T> {
+/**
+ * `deadline` is a clock time (ms): no attempt starts or runs past it.
+ * `optional` marks a lookup the answer can do without: it has its own small share of the ceiling,
+ * and a refusal (HTTP 429) fails that one lookup instead of setting the key aside for everybody.
+ */
+async function cg<T>(path: string, ttlMs: number, retries = 2, deadline: number = Date.now() + 20_000, optional = false): Promise<T> {
   const hit = cache.get(path);
   if (hit && Date.now() - hit.at < ttlMs) return hit.data as T;
   // A recent answer is better than an error; an old one is not.
@@ -58,6 +71,9 @@ async function cg<T>(path: string, ttlMs: number, retries = 2, deadline: number 
     if (left < 500) {
       if (stale) return stale.data as T;
       throw new UpstreamError("coingecko", 504, "Coingecko did not answer in time. Try again in a moment.");
+    }
+    if (withKey && optional && !allowGlobal(`coingecko:${config.mode}:optional`, OPTIONAL_CALLS_PER_MIN[config.mode], 60_000)) {
+      throw new UpstreamError("coingecko", 429, "Optional lookups have used their share of this minute's calls.");
     }
     if (withKey && !allowGlobal(`coingecko:${config.mode}`, KEYED_CALLS_PER_MIN[config.mode], 60_000)) {
       pauseKey(60_000, "has reached this server's own ceiling");
@@ -105,7 +121,7 @@ async function cg<T>(path: string, ttlMs: number, retries = 2, deadline: number 
         continue;
       }
     }
-    if (res.status === 429 && withKey) {
+    if (res.status === 429 && withKey && !optional) {
       // Still refused after waiting: the plan's minute limit or its monthly calls are used up.
       // Keyless answers are better than none. The key is tried again after the pause.
       pauseKey(2 * 60_000, "is out of calls (HTTP 429)");
@@ -128,6 +144,8 @@ export interface TokenMarket {
   priceUsd: number | null;
   liquidityUsd: number | null;
   volume24hUsd: number | null;
+  /** The token's most liquid market, when Coingecko names one. */
+  pool: TopPool | null;
 }
 
 interface MultiResponse {
@@ -147,7 +165,8 @@ interface MultiResponse {
 const num = (v: string | null | undefined): number | null => {
   if (v === null || v === undefined || v === "") return null;
   const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  // A negative price, reserve or volume is not a figure: treat it as missing.
+  return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
 export interface MarketsResult {
@@ -157,8 +176,8 @@ export interface MarketsResult {
 }
 
 /**
- * Price, the token's pooled reserve (`total_reserve_in_usd`: its own side of all its pools)
- * and 24h volume for up to maxTokens() Solana mints.
+ * Price, the token's pooled reserve (`total_reserve_in_usd`: its own side of all its pools),
+ * 24h volume and the token's most liquid market for up to maxTokens() Solana mints.
  * The first call must succeed. If a later one fails (usually the rate limit), we
  * keep what we have and report the rest as not covered, rather than failing the whole check.
  */
@@ -170,10 +189,13 @@ export async function getTokenMarkets(mints: string[], deadline?: number): Promi
   for (let i = 0; i < list.length; i += CHUNK) chunks.push(list.slice(i, i + CHUNK));
 
   const load = async (chunk: string[], retries: number) => {
-    const json = await cg<MultiResponse>(`/networks/solana/tokens/multi/${chunk.join(",")}`, 60_000, retries, deadline);
+    // `include=top_pools` adds each token's most liquid market to the same answer, at no extra call.
+    const json = await cg<MultiResponse>(`/networks/solana/tokens/multi/${chunk.join(",")}?include=top_pools`, 60_000, retries, deadline);
+    const pools = parseTopPools(json);
     for (const row of json.data ?? []) {
       const a = row.attributes;
       if (!a?.address) continue;
+      const pool = pools.get(a.address);
       markets.set(a.address, {
         address: a.address,
         // Names, symbols and icon URLs are written by whoever made the token.
@@ -183,6 +205,8 @@ export async function getTokenMarkets(mints: string[], deadline?: number): Promi
         priceUsd: num(a.price_usd),
         liquidityUsd: num(a.total_reserve_in_usd),
         volume24hUsd: num(a.volume_usd?.h24),
+        // A pool's name is built from its tokens' symbols, which strangers write.
+        pool: pool ? { ...pool, name: cleanText(pool.name, 60) } : null,
       });
     }
     for (const m of chunk) covered.add(m);
@@ -203,6 +227,6 @@ export async function getTokenMarkets(mints: string[], deadline?: number): Promi
  * Who holds a token and whether Coingecko flags it as a honeypot. One call per token,
  * so it is only made when someone opens that token. Answers are kept for ten minutes.
  */
-export async function getTokenInfo(mint: string, deadline?: number): Promise<TokenInfo> {
-  return parseTokenInfo(await cg<unknown>(`/networks/solana/tokens/${mint}/info`, 10 * 60_000, 1, deadline));
+export async function getTokenInfo(mint: string, deadline?: number, optional = false): Promise<TokenInfo> {
+  return parseTokenInfo(await cg<unknown>(`/networks/solana/tokens/${mint}/info`, 10 * 60_000, optional ? 0 : 1, deadline, optional));
 }

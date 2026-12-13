@@ -183,12 +183,12 @@ test("a partly frozen balance sells only its free part", () => {
   const h = assess({ ...base, frozenShare: 0.5 });
   assert.ok(Math.abs(h.sellableUsd - estimateSellable(50, base.liquidityUsd)) < 1e-9);
   assert.equal(h.verdict, "hard", "half of it locked is not easy, however deep the market");
-  assert.equal(h.reasons[0], "Deep market: the part that isn't frozen would sell at close to this price.");
+  assert.equal(h.reasons[0], "Small next to its market: selling the part that isn't frozen should hardly move the price.");
   assert.ok(h.reasons.includes("50% of this balance is frozen in this wallet and can't be sold."));
   // A small frozen part leaves the verdict to the market, and the first sentence still doesn't promise all of it.
   const small = assess({ ...base, frozenShare: 0.1 });
   assert.equal(small.verdict, "easy");
-  assert.equal(small.reasons[0], "Deep market: the part that isn't frozen would sell at close to this price.");
+  assert.equal(small.reasons[0], "Small next to its market: selling the part that isn't frozen should hardly move the price.");
   // In a thin market the sentence is about the part that can be sold.
   const thin = assess({ ...base, amount: 1000, liquidityUsd: 2000, frozenShare: 0.5 });
   assert.match(thin.reasons[0], /Selling all that isn't frozen at once would push the price down/);
@@ -211,14 +211,14 @@ test("a transfer fee comes off the sellable value and is spelled out", () => {
   const h = assess({ ...base, transferFeeShare: 0.05 });
   assert.ok(Math.abs(h.sellableUsd - estimateSellable(95, base.liquidityUsd)) < 1e-9);
   assert.equal(h.verdict, "easy", "a deep market stays easy; the fee is its own line and is off the number");
-  assert.match(h.reasons[0], /Deep market/);
+  assert.match(h.reasons[0], /^Small next to its market/);
   assert.ok(h.reasons.includes("This token takes 5% of every transfer, including your sale."));
   assert.ok(assess({ ...base, transferFeeShare: 0.0025 }).reasons.includes("This token takes 0.25% of every transfer, including your sale."));
-  assert.equal(h.reasons[0], "Deep market: you could sell all of it at close to this price, less the token's own fee.");
+  assert.equal(h.reasons[0], "Small next to its market: selling all of it should hardly move the price. The token's own fee still comes off.");
   // A fee of a fifth or more leads the row, and is said once.
   const heavy = assess({ ...base, transferFeeShare: 0.25 });
   assert.equal(heavy.verdict, "hard");
-  assert.equal(heavy.reasons[0], "Its market is deep, but the token itself takes 25% of every transfer, including your sale.");
+  assert.equal(heavy.reasons[0], "Your holding is small next to its market, but the token itself takes 25% of every transfer, including your sale.");
   assert.equal(heavy.reasons.filter((r) => r.includes("of every transfer")).length, 1);
   assert.equal(assess({ ...base, transferFeeShare: 0.5 }).verdict, "hard");
   // In a thin market the loss figure is the market's; the fee is named as coming on top.
@@ -269,7 +269,7 @@ test("other Token-2022 powers are warnings, not verdicts", () => {
   ]);
   // A single power keeps its own fuller sentence.
   assert.deepEqual(assess({ ...base, pausable: true }).reasons.slice(1), ["Its issuer can pause all transfers of this token."]);
-  assert.deepEqual(assess({ ...base, permanentDelegate: true }).reasons.slice(1), ["A fixed party can move or destroy this token in any wallet, including yours."]);
+  assert.deepEqual(assess({ ...base, permanentDelegate: true }).reasons.slice(1), ["Someone chosen by its issuer can move or destroy this token in any wallet, including yours."]);
 });
 
 test("thin and hard markets say how big a sale stays near a 5% loss", () => {
@@ -278,7 +278,7 @@ test("thin and hard markets say how big a sale stays near a 5% loss", () => {
   const piece = pieceForFivePercent(6000);
   assert.ok(Math.abs(estimateSellable(piece, 6000) / piece - 0.95) < 1e-9, "the piece really loses 5% under the model");
   assert.match(h.advice ?? "", /about \$211 at a time/);
-  // No such line when the whole holding is already smaller than that piece, or the market is deep.
+  // No such line when the whole holding is already smaller than that piece, or the holding is small next to its market.
   assert.equal(assess({ ...base, amount: 100, liquidityUsd: 3000 }).advice, null);
   assert.equal(assess(base).advice, null);
 });

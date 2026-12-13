@@ -68,9 +68,9 @@ test(`assess: ${N} random holdings keep every invariant`, () => {
     if (h.verdict === "easy") assert.ok(marketKeep >= 0.98 && fee < 0.2 && frozen < 0.2, `easy ${ctx}`);
     if (h.verdict === "thin") assert.ok(marketKeep >= 0.8 && fee < 0.2 && frozen < 0.2, `thin ${ctx}`);
     if (h.verdict === "hard") assert.ok(marketKeep < 0.8 || fee >= 0.2 || frozen >= 0.2, `hard ${ctx}`);
-    // The plain "sell all of it at close to this price" is only said when nothing is frozen and no fee is taken.
-    if (h.reasons[0] === "Deep market: you could sell all of it at close to this price.") assert.ok(frozen === 0 && fee === 0, `promise ${ctx}`);
-    if (frozen > 0 || fee > 0) assert.doesNotMatch(h.reasons[0], /you could sell all of it at close to this price\.$/, `no full promise ${ctx}`);
+    // The plain "selling all of it should hardly move the price" is only said when nothing is frozen and no fee is taken.
+    if (h.reasons[0] === "Small next to its market: selling all of it should hardly move the price.") assert.ok(frozen === 0 && fee === 0, `promise ${ctx}`);
+    if (frozen > 0 || fee > 0) assert.doesNotMatch(h.reasons[0], /selling all of it should hardly move the price\.$/, `no full promise ${ctx}`);
     if (h.liquidityUsd !== null && h.liquidityUsd >= 1) assert.ok(h.sellableUsd <= h.liquidityUsd / IMPACT_K + 1e-9, `pool bound ${ctx}`);
     assert.ok(h.reasons.length >= 1, `has a reason ${ctx}`);
     for (const r of h.reasons) assert.doesNotMatch(r, BAD_TEXT, `${r} ${ctx}`);

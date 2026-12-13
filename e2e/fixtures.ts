@@ -25,6 +25,8 @@ export interface Recorded {
   mints?: string[];
   addresses?: string[];
   count?: number;
+  /** The price request's ?include= value ("top_pools" when the largest markets were asked for). */
+  include?: string | null;
   apiKey?: string | null;
   keyKind?: "pro" | "demo" | null;
   amount?: string;
@@ -186,14 +188,23 @@ export const rowToggle = (r: Locator) => r.locator("> button[aria-expanded]");
 export const rowAmounts = (r: Locator) => rowToggle(r).locator("> span.text-right");
 /** The verdict chip of a row (shown from 420 px wide). */
 export const rowChip = (r: Locator) => rowToggle(r).locator("> span:last-child");
-/** The reasons listed when a row is open. */
-export const reasons = (r: Locator) => r.locator("> div > ul").first().locator("> li");
+/** The reasons listed when a row is open. (A row flagged as a honeypot after the check shows the flag instead.) */
+export const reasons = (r: Locator) => r.locator("> div > ul:not(.mt-3) > li");
 /** The "what you can do" line of an open row, when there is one. */
 export const advice = (r: Locator) => r.locator("> div > p.rounded-lg");
 /** Holder facts of an open row (from Coingecko's token info), when there are any. */
 export const facts = (r: Locator) => r.locator("> div > ul.mt-3");
+/** The token's largest market in an open row (from Coingecko's top pool), when there is one: its sentences and its link. */
+export const market = (r: Locator) => r.locator("[data-part='market']");
 /** The red box at the top of an open row once Coingecko's token info flags the token as a honeypot. */
 export const honeypotFlag = (r: Locator) => r.locator("> div > div[aria-live='polite'] > p").first();
+/** The "what to do" line that comes with that flag. */
+export const honeypotAdvice = (r: Locator) => r.locator("> div > div[aria-live='polite'] > p").nth(1);
+/** The sentence a flagged row shows, and the advice under it. */
+export const HONEYPOT_FLAG = "Coingecko flags this token as a honeypot: people can buy it but can't sell it. It counts as $0 here and in the wallet total.";
+export const HONEYPOT_ADVICE = 'Count it as $0. Be wary of any site or message that offers to sell or "unlock" it for you: that is a common scam.';
+/** The first reason of a token whose holding is small next to its market. */
+export const SMALL_NEXT_TO_MARKET = "Small next to its market: selling all of it should hardly move the price.";
 
 /** Value of one line of the numbers list in an open row. */
 export function detail(r: Locator, term: "Balance" | "Price" | "In trading pools" | "Traded in 24 hours"): Locator {
@@ -202,6 +213,12 @@ export function detail(r: Locator, term: "Balance" | "Price" | "In trading pools
 /** The "Estimate: about …" sentence of an open row. */
 export const estimate = (r: Locator) => r.locator("p", { hasText: /^Estimate:/ });
 export const quoteButton = (r: Locator) => r.getByRole("button", { name: /^(Check a live quote|Asking…)$/ });
+/**
+ * The text of a live-quote line for this amount: "Live quote: $X via Jupiter, right now." and then how it compares
+ * with the estimate for the same amount ("That is $Y more than the estimate." or "About the same as the estimate.").
+ */
+export const liveQuote = (amount: string) =>
+  new RegExp(`^Live quote: ${amount.replace(/[$.,]/g, (c) => `\\${c}`)} via Jupiter, right now\\. (About the same as the estimate|That is \\$[\\d,.]+ (more|less) than the estimate)\\.$`);
 /** The line beside the quote button: the live quote or the reason there is none. */
 export const quoteLine = (r: Locator) => r.locator("[aria-live='polite'] > span");
 

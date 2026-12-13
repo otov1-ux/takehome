@@ -1,7 +1,8 @@
-import { check, errorAlert, expect, failedRequest, row, rowToggle, scan, summaryCard, test } from "./fixtures";
-import { USDC, W } from "./scenarios.mjs";
+import { check, checkButton, errorAlert, expect, facts, failedRequest, openRow, quoteButton, quoteLine, scan, summaryCard, test, liveQuote } from "./fixtures";
+import { M, USDC, W } from "./scenarios.mjs";
 
-// The limiter counts per client IP: the first value of x-forwarded-for. Every other spec gets an IP of its own;
+// The limiter counts per client IP. Off Vercel that is the LAST entry of x-forwarded-for (the one the nearest
+// proxy wrote); earlier entries are whatever the client chose to send. Every other spec gets an IP of its own;
 // here one IP is used on purpose until it is refused.
 
 const TOO_MANY_CHECKS = "Too many checks from this connection. Try again in a minute.";
@@ -19,12 +20,15 @@ test.describe("rate limit", () => {
     await page.goto("/");
     await check(page, W.rate);
     await expect(errorAlert(page)).toHaveText(TOO_MANY_CHECKS);
-    await expect(page.getByRole("button", { name: "Check wallet" })).toBeEnabled();
+    await expect(checkButton(page)).toHaveText("Check wallet");
+    await expect(checkButton(page)).toHaveAttribute("aria-disabled", "false");
 
-    // And the 22nd, straight at the API.
+    // And the 22nd, straight at the API: refused, with a time to come back, and not something a CDN may keep.
     const refused = await request.get(`/api/scan?address=${W.rate}`);
     expect(refused.status()).toBe(429);
     expect(refused.headers()["content-type"]).toContain("application/json");
+    expect(refused.headers()["retry-after"]).toBe("60");
+    expect(refused.headers()["cache-control"] ?? "").not.toMatch(/s-maxage|public/);
     expect(await refused.json()).toEqual({ error: TOO_MANY_CHECKS });
 
     // Another client is not affected.
@@ -32,10 +36,11 @@ test.describe("rate limit", () => {
     const other = await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": otherIp } });
     expect(other.status()).toBe(200);
 
-    // Only the first address in x-forwarded-for counts: same client behind a different proxy is still refused,
-    // a different client behind the same proxy is not.
-    expect((await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": `${ip}, 203.0.113.7` } })).status()).toBe(429);
-    expect((await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": `203.0.113.8, ${ip}` } })).status()).toBe(200);
+    // Only the last address in x-forwarded-for counts. A refused client cannot get back in by putting made-up
+    // addresses in front of its own; a different client behind a proxy that passes on someone else's list is let in.
+    expect((await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": `203.0.113.8, ${ip}` } })).status()).toBe(429);
+    expect((await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": `1.2.3.4, 5.6.7.8, ${ip}` } })).status()).toBe(429);
+    expect((await request.get(`/api/scan?address=${W.rate}`, { headers: { "x-forwarded-for": `${ip}, 203.0.113.7` } })).status()).toBe(200);
   });
 
   test("requests refused for a bad address count towards the limit too", async ({ request }) => {
@@ -53,18 +58,41 @@ test.describe("rate limit", () => {
       const res = await request.get(`/api/quote?mint=${USDC}&amount=${i}`);
       expect(res.status(), `quote ${i} of 30`).toBe(200);
     }
-    const r = row(page, "QOK");
-    await rowToggle(r).click();
-    await r.getByRole("button", { name: "Check a live quote" }).click();
-    await expect(r.locator("[aria-live='polite'] > span")).toHaveText(TOO_MANY_QUOTES);
+    const r = await openRow(page, "QOK");
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText(TOO_MANY_QUOTES);
+    await expect(quoteButton(r)).toHaveText("Check a live quote");
 
     const refused = await request.get(`/api/quote?mint=${USDC}&amount=5`);
     expect(refused.status()).toBe(429);
+    expect(refused.headers()["retry-after"]).toBe("60");
     expect(await refused.json()).toEqual({ ok: false, reason: TOO_MANY_QUOTES });
 
     // The wallet-check allowance is untouched, and another client can still quote.
     expect((await request.get(`/api/scan?address=${W.rate}`)).status()).toBe(200);
     expect((await request.get(`/api/quote?mint=${USDC}&amount=5`, { headers: { "x-forwarded-for": ip.replace(/^10\./, "11.") } })).status()).toBe(200);
+  });
+
+  test("holder facts: 30 a minute per IP; past that a row simply opens without them, and quotes and checks still work", async ({ page, request, consoleAllow }) => {
+    consoleAllow.push(failedRequest(429));
+    await scan(page, W.facts);
+    for (let i = 1; i <= 30; i++) {
+      const res = await request.get(`/api/token?mint=${M.oneHolder}`);
+      expect(res.status(), `lookup ${i} of 30`).toBe(200);
+    }
+    const refused = await request.get(`/api/token?mint=${M.oneHolder}`);
+    expect(refused.status()).toBe(429);
+    expect(refused.headers()["retry-after"]).toBe("60");
+    expect(refused.headers()["cache-control"] ?? "").not.toMatch(/s-maxage|public/);
+    expect(await refused.json()).toEqual({ ok: false, reason: "busy" });
+
+    // On screen: no holder facts, no error, and the rest of the row is all there.
+    const r = await openRow(page, "ONE");
+    await expect(r.getByText("Looking up who holds it…")).toHaveCount(0);
+    await expect(facts(r)).toHaveCount(0);
+    await quoteButton(r).click();
+    await expect(quoteLine(r)).toHaveText(liveQuote("$970")); // 1,000 tokens at 97% of $1
+    expect((await request.get(`/api/scan?address=${W.rate}`)).status()).toBe(200);
   });
 
   test("a refused check does not wipe the form: the next allowed check works", async ({ page, request, ip, consoleAllow }) => {
@@ -80,13 +108,11 @@ test.describe("rate limit", () => {
     await expect(errorAlert(page)).toHaveCount(0);
   });
 
-  // BUG (NOTE): a 429 from our own API carries no Retry-After header, so a client cannot tell when to come back
-  // other than by reading the sentence. Suggested fix: `{ status: 429, headers: { "Retry-After": "60" } }` in both routes.
-  test("a refused request says when to retry (Retry-After)", async ({ request }) => {
-    test.fail();
-    for (let i = 1; i <= 21; i++) await request.get("/api/scan?address=nope");
-    const res = await request.get("/api/scan?address=nope");
-    expect(res.status()).toBe(429);
-    expect(res.headers()["retry-after"]).toBeTruthy();
+  test("a share link opened by a refused visitor shows the message, not a blank page", async ({ page, request, consoleAllow }) => {
+    consoleAllow.push(failedRequest(429));
+    for (let i = 1; i <= 20; i++) await request.get("/api/scan?address=nope");
+    await page.goto(`/?a=${W.rate}`);
+    await expect(errorAlert(page)).toHaveText(TOO_MANY_CHECKS);
+    await expect(checkButton(page)).toHaveText("Check wallet");
   });
 });

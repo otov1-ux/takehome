@@ -32,7 +32,7 @@ test.describe("without a key: 90 addresses per check", () => {
     const since = await mock.seq();
     await scan(page, W.cap120);
     await expect(capNotice(page)).toHaveText(
-      "This wallet holds 120 tokens and 89 could be checked this time, so both totals may be too low. The tokens left out may include large ones.",
+      "This wallet holds 120 tokens and 89 could be checked this time, so both totals may be too low. The tokens left out may include large ones, and ones that can't be sold.",
     );
     // SOL + 89 tokens. Paper: 150 + 890 = 1,040.
     await expect(allRows(page)).toHaveCount(90);
@@ -53,7 +53,7 @@ test.describe("without a key: 90 addresses per check", () => {
     const since = await mock.seq();
     await scan(page, W.partial); // 40 tokens; the second call (11 addresses) always gets a 429
     await expect(capNotice(page)).toHaveText(
-      "This wallet holds 40 tokens and 29 could be checked this time, so both totals may be too low. The tokens left out may include large ones.",
+      "This wallet holds 40 tokens and 29 could be checked this time, so both totals may be too low. The tokens left out may include large ones, and ones that can't be sold.",
     );
     // SOL + the 29 tokens of the first call. Paper: 150 + 290 = 440.
     await expect(allRows(page)).toHaveCount(30);
@@ -98,7 +98,7 @@ test.describe("with a paid key: 300 addresses per check", () => {
     const since = await mock.seq();
     await scan(page, W.cap320);
     await expect(capNotice(page)).toHaveText(
-      "This wallet holds 320 tokens and 299 could be checked this time, so both totals may be too low. The tokens left out may include large ones.",
+      "This wallet holds 320 tokens and 299 could be checked this time, so both totals may be too low. The tokens left out may include large ones, and ones that can't be sold.",
     );
     await expect(allRows(page)).toHaveCount(300);
     // Paper: 150 + 299 * 10 = 3,140.
@@ -137,7 +137,7 @@ test.describe("with a free Demo key: 150 addresses per check", () => {
     const since = await mock.seq();
     await scan(page, W.cap160);
     await expect(capNotice(page)).toHaveText(
-      "This wallet holds 160 tokens and 149 could be checked this time, so both totals may be too low. The tokens left out may include large ones.",
+      "This wallet holds 160 tokens and 149 could be checked this time, so both totals may be too low. The tokens left out may include large ones, and ones that can't be sold.",
     );
     await expect(allRows(page)).toHaveCount(150);
     // Paper: 150 + 149 * 10 = 1,640.
@@ -174,7 +174,7 @@ test.describe("with a key Coingecko refuses", () => {
     const since = await mock.seq();
     await scan(page, W.capRefused); // 100 tokens
     await expect(capNotice(page)).toHaveText(
-      "This wallet holds 100 tokens and 89 could be checked this time, so both totals may be too low. The tokens left out may include large ones.",
+      "This wallet holds 100 tokens and 89 could be checked this time, so both totals may be too low. The tokens left out may include large ones, and ones that can't be sold.",
     );
     await expect(summaryCard(page).getByRole("link", { name: "on-chain data provided by GeckoTerminal" })).toBeVisible();
     const calls = callsFor(await mock.log({ kind: "cg", since: String(since) }), "F");

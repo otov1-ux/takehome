@@ -14,8 +14,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       <p className="text-sm font-semibold tracking-wide text-emerald-300">{APP_NAME}</p>
       <h1 className="mt-3 text-3xl font-semibold leading-tight sm:text-5xl">{TAGLINE}</h1>
       <p className="mt-4 max-w-xl text-base text-white/70">
-        A wallet&apos;s dollar total is usually last traded price × balance. For small tokens, a real sale can pay far less, or
-        nothing. Paste a Solana wallet address to see its paper value next to an estimate of what the market could really pay today.
+        A token&apos;s value on paper is its last traded price times how many you hold. Nobody has promised to buy yours at that
+        price. For small tokens a real sale can pay far less, or nothing. Check any Solana wallet to see both numbers: its value on
+        paper, and what it could sell for today.
       </p>
       <div className="mt-8">
         <Scanner initialAddress={initialAddress} siteUrl={siteUrl} />
@@ -32,13 +33,16 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           <li>
             <p className="font-medium text-white">2. We look at each market</p>
             <p className="mt-1">
-              For each token, Coingecko API gives its price, how much of it sits in trading pools, and how much was traded in the last
-              24 hours.
+              For each token checked, Coingecko API gives its price, how much of it sits in trading pools, how much was traded in the
+              last 24 hours, and its largest market.
             </p>
           </li>
           <li>
             <p className="font-medium text-white">3. You see the gap</p>
-            <p className="mt-1">Paper value next to an estimate of what you could sell for, with a plain reason for each token.</p>
+            <p className="mt-1">
+              Paper value next to an estimate of what you could sell for, with a plain reason for each token and, where there is one, a
+              next step.
+            </p>
           </li>
         </ol>
       </section>

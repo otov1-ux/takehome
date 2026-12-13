@@ -1,13 +1,12 @@
 // Pure helpers for text and URLs that come from strangers (token names, symbols, icon URLs).
 // No network and no server-only imports here, so they can be unit-tested.
 
-/** Drop control and text-direction characters, trim, cap the length. */
+/** Drop control and text-direction characters, trim, cap the length (counted in characters, so an emoji is never cut in half). */
 export function cleanText(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
-  return v
-    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
-    .trim()
-    .slice(0, max);
+  const cleaned = v.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").trim();
+  // Cheap first: only a text longer than the cap in UTF-16 units can be longer than it in characters.
+  return cleaned.length <= max ? cleaned : Array.from(cleaned).slice(0, max).join("").trim();
 }
 
 /** Only absolute https URLs of a sane length are passed to the browser as token icons. */

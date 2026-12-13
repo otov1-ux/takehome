@@ -20,6 +20,8 @@ export interface FakeWallet {
   accounts?: { address: string; chains?: string[] }[];
   /** connect() resolves with the accounts ("ok"), rejects like a user pressing Cancel ("reject"), or never settles ("hang"). */
   mode?: "ok" | "reject" | "hang";
+  /** connect() takes this long to answer, like a person reading the wallet's prompt before pressing Approve. */
+  connectAfterMs?: number;
   /** Register this many milliseconds after the page's load event instead of at once. */
   registerAfterLoadMs?: number;
   /** Leave out the standard:connect feature. */
@@ -74,6 +76,7 @@ export async function injectWallets(page: Page, wallets: FakeWallet[]): Promise<
             handle.connectInputs.push(input ?? null);
             if (def.mode === "reject") throw new Error("User rejected the request.");
             if (def.mode === "hang") return new Promise(() => {});
+            if (def.connectAfterMs) await new Promise((r) => setTimeout(r, def.connectAfterMs));
             return { accounts };
           },
         };

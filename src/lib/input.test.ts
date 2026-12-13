@@ -57,3 +57,15 @@ test("other kinds of input get a plain reason", () => {
   assert.deepEqual(read("hello world"), { ok: false, message: NOT_AN_ADDRESS });
   assert.deepEqual(read("<script>alert(1)</script>"), { ok: false, message: NOT_AN_ADDRESS });
 });
+
+test("a mistyped or hidden character never shortens the address to another wallet", () => {
+  // 0, O, I and l are never part of an address. The 43 characters in front of one are a different, valid wallet.
+  assert.equal(isSolanaAddress(WALLET.slice(0, 43)), true);
+  for (const bad of ["0", "O", "I", "l"]) {
+    assert.deepEqual(read(WALLET.slice(0, 43) + bad), { ok: false, message: NOT_AN_ADDRESS }, bad);
+    assert.deepEqual(read(`https://solscan.io/account/${WALLET.slice(0, 43)}${bad}`), { ok: false, message: NOT_AN_ADDRESS }, bad);
+  }
+  // A character that takes no space on screen is dropped, and the address is whole again.
+  assert.deepEqual(read(`${WALLET.slice(0, 43)}\u200b${WALLET.slice(43)}`), { ok: true, address: WALLET });
+  assert.deepEqual(read(`${WALLET.slice(0, 20)}\u00ad${WALLET.slice(20)}`), { ok: true, address: WALLET });
+});

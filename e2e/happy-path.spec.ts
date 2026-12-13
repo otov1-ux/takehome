@@ -60,11 +60,11 @@ test.describe("happy path: one wallet with every kind of holding", () => {
     await expect(card.getByText("Wallet Happ…Path")).toBeVisible();
     await expect(headlineNumber(page, "Paper value")).toHaveText("$42,602");
     await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$8,517");
-    await expect(card.getByText("last price × balance")).toBeVisible();
+    await expect(card.getByText("last traded price × balance")).toBeVisible();
     await expect(card.getByText("if sold today, all at once")).toBeVisible();
     await expect(card.locator("[aria-hidden] > div")).toHaveAttribute("style", /width:\s*20%/);
     await expect(headlineSentence(page)).toHaveText(
-      "About 20% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $34,085: some markets are too thin, or missing. 3 tokens have no price, or no market behind their price.",
+      "About 20% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $34,085. 3 tokens are in markets too small to take them at their price. 3 tokens have no price, or no market behind their price.",
     );
     await expect(statusLine(page)).toHaveText("Done. Paper value $42,602. Sellable now, estimated: $8,517.");
   });
@@ -92,7 +92,7 @@ test.describe("happy path: one wallet with every kind of holding", () => {
     await expect(detail(sol, "Price")).toHaveText("$150.00");
     await expect(detail(sol, "In trading pools")).toHaveText("$1.5B");
     await expect(detail(sol, "Traded in 24 hours")).toHaveText("$2B");
-    await expect(reasons(sol)).toHaveText(["Deep market: you could sell all of it at close to this price."]);
+    await expect(reasons(sol)).toHaveText(["Small next to its market: selling all of it should hardly move the price."]);
     await expect(sol.getByText(`Token address: ${WSOL}`)).toBeVisible();
   });
 
@@ -117,8 +117,8 @@ test.describe("happy path: one wallet with every kind of holding", () => {
     await expect(allRows(page)).toHaveCount(9);
     await expect(page.getByText("GONE", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Emptied Token")).toHaveCount(0);
-    await expect(footnote(page)).toContainText("This wallet also has 2 empty token accounts; closing them would return about 0.004 SOL of rent.");
-    await expect(footnote(page)).toContainText("1 NFT-like token is not counted.");
+    await expect(footnote(page)).toContainText("This wallet also has 2 empty token accounts, left over from tokens it no longer holds; closing them would return about 0.004 SOL that Solana holds as a deposit. Do that only in a wallet app you already trust.");
+    await expect(footnote(page)).toContainText("1 token that looks like a collectible (NFT) is not counted.");
 
     const json = await (await request.get(`/api/scan?address=${W.happy}`)).json();
     const mints = json.holdings.map((h: { mint: string }) => h.mint);
@@ -156,7 +156,7 @@ test.describe("happy path: one wallet with every kind of holding", () => {
     await expect(advice(thin)).toHaveText("Smaller sales lose less: about $1,930 at a time would keep the loss near 5%, if buyers come back between sales.");
 
     const easy = await openRow(page, "EASY");
-    await expect(reasons(easy)).toHaveText(["Deep market: you could sell all of it at close to this price."]);
+    await expect(reasons(easy)).toHaveText(["Small next to its market: selling all of it should hardly move the price."]);
     await expect(advice(easy)).toHaveCount(0);
 
     const quiet = await openRow(page, "QUIET");
@@ -238,20 +238,22 @@ test.describe("happy path: one wallet with every kind of holding", () => {
   test("small print: the estimate caveat, the time read, the method note and both data credits", async ({ page }) => {
     await scan(page, W.happy);
     await expect(footnote(page)).toHaveText(
-      /^Sellable value is an estimate worked out from the size of each token's markets\. It is not a live quote\. Balances read from Solana at \d{1,2}:\d{2}:\d{2}\s?(AM|PM)\. This wallet also has 2 empty token accounts; closing them would return about 0\.004 SOL of rent\. 1 NFT-like token is not counted\.$/,
+      /^Sellable value is an estimate worked out from the size of each token's markets\. It is not a live quote\. Balances read from Solana at \d{1,2}:\d{2}:\d{2}\s?(AM|PM)\. This wallet also has 2 empty token accounts, left over from tokens it no longer holds; closing them would return about 0\.004 SOL that Solana holds as a deposit\. Do that only in a wallet app you already trust\. 1 token that looks like a collectible \(NFT\) is not counted\.$/,
     );
 
     const method = methodNote(page);
     await expect(method.locator("p")).toBeHidden();
     await method.locator("summary").click();
     await expect(method.locator("p")).toBeVisible();
-    await expect(method.locator("p")).toContainText("The estimate is tuned against live quotes to lean cautious; it can still be wrong.");
+    await expect(method.locator("p")).toContainText(
+      "The estimate is tuned against live quotes to lean cautious on large holdings. On a few dollars in a small market a real sale has paid up to about a tenth less. It can still be wrong.",
+    );
 
     // Without a key the data comes from Coingecko's keyless onchain API, served by GeckoTerminal: both are credited.
     const card = summaryCard(page);
-    await expect(card.getByText("Prices, pool reserves and 24-hour volume:")).toBeVisible();
+    await expect(card.getByText("Prices, market figures and holder figures:")).toBeVisible();
     const credit = card.getByRole("link", { name: "Data by Coingecko API" });
-    await expect(credit).toHaveAttribute("href", "https://www.coingecko.com/en/api/?utm_source=sellable&utm_medium=referral");
+    await expect(credit).toHaveAttribute("href", "https://www.coingecko.com/en/api/?utm_source=takehome&utm_medium=referral");
     await expect(credit).toHaveAttribute("target", "_blank");
     await expect(credit).toHaveAttribute("rel", /noopener/);
     await expect(card.getByRole("link", { name: "on-chain data provided by GeckoTerminal" })).toHaveAttribute("href", "https://www.geckoterminal.com");

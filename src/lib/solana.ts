@@ -26,7 +26,13 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // An endpoint that just timed out or refused us goes to the back of the queue for a minute,
 // so one stalled node does not add its full timeout to every lookup of a check.
+// Not for getTokenAccountsByOwner: how long that call takes depends on the wallet asked about, so one
+// visitor with one very large wallet could otherwise move everybody off a healthy endpoint, minute after minute.
+// A stalled endpoint still gets benched by the getBalance call that every check makes alongside.
 const benchedUntil = new Map<string, number>();
+const bench = (url: string, method: string) => {
+  if (method !== "getTokenAccountsByOwner") benchedUntil.set(url, Date.now() + 60_000);
+};
 function endpointsInOrder(): string[] {
   const now = Date.now();
   const benched = (u: string) => Number((benchedUntil.get(u) ?? 0) > now);
@@ -78,7 +84,7 @@ async function rpc<T>(method: string, params: unknown[], deadline: number = Date
         });
         if (!res.ok) {
           lastStatus = res.status;
-          benchedUntil.set(url, Date.now() + 60_000);
+          bench(url, method);
           continue;
         }
         const json = (await readJsonCapped(res)) as { result?: T; error?: { code?: number; message?: string } } | null;
@@ -88,7 +94,7 @@ async function rpc<T>(method: string, params: unknown[], deadline: number = Date
         return json.result;
       } catch (e) {
         if (e instanceof WalletTooLargeError) throw e; // the next endpoint would send the same amount
-        benchedUntil.set(url, Date.now() + 60_000); // timed out or unreachable: try the next endpoint
+        bench(url, method); // timed out or unreachable: try the next endpoint
       }
     }
     // Every node said the input is wrong: asking again changes nothing.

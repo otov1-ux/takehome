@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatAmount, formatPrice, formatUsd, type Holding, type Verdict } from "@/lib/sellable";
+import { HONEYPOT_ADVICE, formatAmount, formatPrice, formatUsd, type Holding, type Verdict } from "@/lib/sellable";
 import SellSize from "./SellSize";
 
 type Chip = { label: string; cls: string; text: string };
@@ -13,8 +13,6 @@ const VERDICT: Record<Verdict, Chip> = {
   none: { label: "No market", cls: "bg-rose-500/15 text-rose-300", text: "text-rose-300" },
   blocked: { label: "Can't sell", cls: "bg-red-500/25 text-red-200", text: "text-red-300" },
 };
-/** Replaces the market verdict once Coingecko's token info says the token is a honeypot. */
-const FLAGGED: Chip = { label: "Flagged", cls: "bg-red-500/25 text-red-200", text: "text-red-300" };
 
 function Icon({ h }: { h: Holding }) {
   const [broken, setBroken] = useState(false);
@@ -41,24 +39,29 @@ function Icon({ h }: { h: Holding }) {
 }
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
+const POOL_PAGE = "https://www.geckoterminal.com/solana/pools/";
 
 /**
  * Who holds the token. Asked for once, when the row is opened. If the same answer flags the token
- * as a honeypot, the warning is handed up to the row, which shows it at the top and on its chip.
+ * as a honeypot, the warning is handed up, so the row and the wallet totals can count it as $0.
  */
-function TokenFacts({ mint, onWarning }: { mint: string; onWarning: (warning: string) => void }) {
-  const [lines, setLines] = useState<string[] | "loading">("loading");
+function TokenFacts({ mint, onWarning }: { mint: string; onWarning: (mint: string, warning: string) => void }) {
+  const [lines, setLines] = useState<string[] | "loading" | "failed">("loading");
   useEffect(() => {
     let current = true;
     fetch(`/api/token?mint=${mint}`)
       .then((r) => r.json())
       .then((j: { ok?: boolean; warning?: string | null; lines?: unknown }) => {
         if (!current) return;
-        setLines(j.ok && Array.isArray(j.lines) ? j.lines.filter((l): l is string => typeof l === "string") : []);
-        if (j.ok && typeof j.warning === "string" && j.warning) onWarning(j.warning);
+        if (!j.ok) {
+          setLines("failed");
+          return;
+        }
+        setLines(Array.isArray(j.lines) ? j.lines.filter((l): l is string => typeof l === "string") : []);
+        if (typeof j.warning === "string" && j.warning) onWarning(mint, j.warning);
       })
       .catch(() => {
-        if (current) setLines([]);
+        if (current) setLines("failed");
       });
     return () => {
       current = false;
@@ -66,6 +69,10 @@ function TokenFacts({ mint, onWarning }: { mint: string; onWarning: (warning: st
   }, [mint, onWarning]);
 
   if (lines === "loading") return <p className="mt-3 text-xs text-white/55">Looking up who holds it…</p>;
+  // Say so, rather than nothing: without a key this lookup is also where a trap flag would come from.
+  if (lines === "failed") {
+    return <p className="mt-3 text-xs text-white/55">Couldn&apos;t check who holds it right now, or whether Coingecko flags it as a trap.</p>;
+  }
   if (lines.length === 0) return null;
   return (
     <ul className="mt-3 list-disc space-y-1 pl-5">
@@ -76,13 +83,44 @@ function TokenFacts({ mint, onWarning }: { mint: string; onWarning: (warning: st
   );
 }
 
-export default function Row({ h, open, onToggle }: { h: Holding; open: boolean; onToggle: () => void }) {
-  // Set when Coingecko's token info, asked for the first time the row is opened, flags the token as a
-  // honeypot. From then on the row says so, open or closed. (With a paid key the check happens during
-  // the wallet check instead, and such a token arrives here already marked Can't sell.)
-  const [flag, setFlag] = useState<string | null>(null);
+/** The token's largest market, as the server described it. Only a link to GeckoTerminal's own pool pages is followed. */
+function Market({ h }: { h: Holding }) {
+  const m = h.market;
+  if (!m || !Array.isArray(m.lines)) return null;
+  const lines = m.lines.filter((l): l is string => typeof l === "string");
+  if (lines.length === 0) return null;
+  return (
+    <div className="mt-3" data-part="market">
+      <ul className="list-disc space-y-1 pl-5">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {typeof m.url === "string" && m.url.startsWith(POOL_PAGE) && (
+        <a href={m.url} target="_blank" rel="noopener noreferrer" className="ml-5 mt-1 inline-block py-1 text-xs text-white underline underline-offset-2 pointer-coarse:py-3">
+          See this market on GeckoTerminal
+        </a>
+      )}
+    </div>
+  );
+}
+
+interface RowProps {
+  h: Holding;
+  open: boolean;
+  onToggle: () => void;
+  /**
+   * Set once Coingecko's token info, asked for the first time the row is opened, flags the token as a
+   * honeypot. From then on the row and the wallet totals count it as $0, open or closed. (With a key the
+   * largest holdings are checked during the wallet check, and such a token arrives already marked Can't sell.)
+   */
+  flag: string | null;
+  onFlag: (mint: string, warning: string) => void;
+}
+
+export default function Row({ h, open, onToggle, flag, onFlag }: RowProps) {
   const flagged = flag !== null && h.verdict !== "blocked" && h.verdict !== "none";
-  const chip = flagged ? FLAGGED : VERDICT[h.verdict];
+  const chip = VERDICT[flagged ? "blocked" : h.verdict];
   return (
     <li className="rounded-xl border border-white/10 bg-white/[0.03]">
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-3 px-3 py-3 text-left sm:px-4">
@@ -96,7 +134,7 @@ export default function Row({ h, open, onToggle }: { h: Holding; open: boolean; 
         <span className="shrink-0 text-right">
           <span className="block text-sm tabular-nums">
             <span className="text-xs text-white/50">est. </span>
-            <span className={flagged ? "line-through decoration-red-300" : undefined}>{formatUsd(h.sellableUsd)}</span>
+            {formatUsd(flagged ? 0 : h.sellableUsd)}
           </span>
           <span className="block text-xs tabular-nums text-white/50">of {formatUsd(h.paperUsd)}</span>
         </span>
@@ -109,20 +147,24 @@ export default function Row({ h, open, onToggle }: { h: Holding; open: boolean; 
           <div aria-live="polite">
             {flagged && (
               <>
-                <p className="rounded-lg bg-red-500/20 px-3 py-2 font-medium text-red-100">
-                  {flag} The estimate here does not take that into account: treat it as $0.
-                </p>
-                <p className="mb-1 mt-3 text-xs text-white/55">Apart from that flag, this is how its market looks:</p>
+                <p className="rounded-lg bg-red-500/20 px-3 py-2 font-medium text-red-100">{flag} It counts as $0 here and in the wallet total.</p>
+                <p className="mt-2 rounded-lg bg-white/5 px-3 py-2 text-white/85">{HONEYPOT_ADVICE}</p>
               </>
             )}
           </div>
-          <ul className="list-disc space-y-1 pl-5">
-            {h.reasons.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-          {h.advice && <p className="mt-2 rounded-lg bg-white/5 px-3 py-2 text-white/85">{h.advice}</p>}
-          {h.mint !== SOL_MINT && <TokenFacts mint={h.mint} onWarning={setFlag} />}
+          {/* A flagged token is a trap whatever its market looks like, so the market reasons and the sell sizes go. */}
+          {!flagged && (
+            <ul className="list-disc space-y-1 pl-5">
+              {h.reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          )}
+          {!flagged && h.advice && <p className="mt-2 rounded-lg bg-white/5 px-3 py-2 text-white/85">{h.advice}</p>}
+          {/* The sell sizes come before the facts that load a moment later, so the box does not move under a finger. */}
+          {!flagged && <SellSize h={h} />}
+          <Market h={h} />
+          {h.mint !== SOL_MINT && <TokenFacts mint={h.mint} onWarning={onFlag} />}
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-white/55">
             <dt>Balance</dt>
             <dd className="text-right tabular-nums">{formatAmount(h.amount)}</dd>
@@ -133,11 +175,13 @@ export default function Row({ h, open, onToggle }: { h: Holding; open: boolean; 
             <dt>Traded in 24 hours</dt>
             <dd className="text-right tabular-nums">{h.volume24hUsd === null ? "none" : formatUsd(h.volume24hUsd)}</dd>
           </dl>
-          <p className="mt-2 text-xs text-white/55">
-            &quot;In trading pools&quot; is how much of this token sits in its markets, in dollars. The less there is, the more a sale
-            pushes the price down.
-          </p>
-          <SellSize h={h} />
+          {/* The footnote explains why a sale moves the price: no use for a token that can't be sold at all. */}
+          {!flagged && h.verdict !== "blocked" && (
+            <p className="mt-2 text-xs text-white/55">
+              &quot;In trading pools&quot; is how much of this token sits in its markets, in dollars. The less there is, the more a sale
+              pushes the price down.
+            </p>
+          )}
           <p className="mt-3 break-all text-xs text-white/55">
             Token address: <span className="font-mono">{h.mint}</span>
           </p>

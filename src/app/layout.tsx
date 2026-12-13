@@ -2,14 +2,17 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { APP_NAME } from "@/lib/brand";
 
+const TITLE = `${APP_NAME}: how much of your Solana wallet could you actually sell?`;
+const DESCRIPTION =
+  "Check a Solana wallet before you sell: its value on paper next to an estimate of what the market could really pay today, with a plain reason for each token. Nothing to connect, nothing to sign.";
 const site = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  openGraph: { title: APP_NAME, description: "How much of your Solana wallet could you actually sell?", type: "website" },
+  openGraph: { title: TITLE, description: DESCRIPTION, type: "website" },
   twitter: { card: "summary_large_image" },
-  title: `${APP_NAME}: how much of your Solana wallet could you actually sell?`,
-  description: "Paste a Solana wallet address and see its paper value next to an estimate of what the market could really pay today. Read-only.",
+  title: TITLE,
+  description: DESCRIPTION,
 };
 
 export const viewport: Viewport = { themeColor: "#0b0d10", width: "device-width", initialScale: 1 };

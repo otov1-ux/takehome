@@ -282,7 +282,7 @@ test.describe("trouble between the browser and our own API", () => {
     await page.route("**/api/scan?**", (route) => route.abort("failed"));
     await page.goto("/");
     await check(page, W.solOnly);
-    await expectClearError(page, "Couldn't reach Sellable. Check your connection and try again.");
+    await expectClearError(page, "Couldn't reach Takehome. Check your connection and try again.");
   });
 
   test("a JSON error without a message of its own still ends in a plain message", async ({ page, consoleAllow }) => {

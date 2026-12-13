@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // What Playwright leaves behind while a run is in progress.
+    "e2e/.results/**",
   ]),
 ]);
 

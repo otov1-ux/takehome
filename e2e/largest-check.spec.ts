@@ -24,7 +24,7 @@ test.describe("the wallet-wide live check", () => {
 
     // Quoted: BIGA $980. Answered: BIGA and BIGB, paper 2,000, estimate 2 x 985.22 = 1,970.44.
     await expect(card.getByText("Live quotes for 2 of the 3 largest holdings add up to")).toHaveText(
-      "Live quotes for 2 of the 3 largest holdings add up to $980, against a paper value of $2,000. The estimate for the same 2 is $1,970. Jupiter found no buyer for 1 of them, counted as $0. 1 could not be quoted right now.",
+      "Live quotes for 2 of the 3 largest holdings add up to $980, against a paper value of $2,000. The estimate for the same 2 holdings is $1,970. Jupiter found no buyer for 1 of them, counted as $0. 1 could not be quoted right now.",
       { timeout: 15_000 },
     );
     await expect(card.getByRole("button", { name: "Check again" })).toBeVisible();

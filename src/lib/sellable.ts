@@ -24,7 +24,7 @@ export interface HoldingInput {
   paused?: boolean;
   /** Token-2022: transfers can be paused. */
   pausable?: boolean;
-  /** Token-2022: a fixed party can move or burn this token in any wallet. */
+  /** Token-2022: someone chosen by the issuer can move or burn this token in any wallet. */
   permanentDelegate?: boolean;
   /** Token-2022: every transfer runs a program chosen by the issuer. */
   transferHook?: boolean;
@@ -40,6 +40,8 @@ export interface Holding extends HoldingInput {
   reasons: string[];
   /** One plain line on what a holder can do about it, when there is something useful to say. */
   advice: string | null;
+  /** The token's largest market in plain sentences, with a link to it, when Coingecko names one (added by the server). */
+  market?: { lines: string[]; url: string } | null;
 }
 
 export interface Summary {
@@ -50,6 +52,10 @@ export interface Summary {
 }
 
 const MIN_LIQUIDITY_USD = 1;
+
+/** What Coingecko's honeypot flag means, and what to do about it. Shown wherever the flag is. */
+export const HONEYPOT_WARNING = "Coingecko flags this token as a honeypot: people can buy it but can't sell it.";
+export const HONEYPOT_ADVICE = 'Count it as $0. Be wary of any site or message that offers to sell or "unlock" it for you: that is a common scam.';
 
 /**
  * How hard a sale pushes the price, relative to the token's pooled reserve.
@@ -81,7 +87,8 @@ export function formatUsd(n: number): string {
   // From a million up, a short form ("$1.25M", "$3.4B"): a token with a made-up price can put any
   // number here, and the full figure does not fit on a phone.
   if (abs >= 1e15) return "$999T+";
-  if (abs >= 1e6) return n.toLocaleString("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  // (from 999,999.50, which the long form would round up to "$1,000,000")
+  if (abs >= 999_999.5) return n.toLocaleString("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 2 });
   // Whole dollars from $100 up: these are estimates, and cents there would be false precision.
   const digits = abs >= 100 ? 0 : abs >= 0.01 ? 2 : 4;
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: Math.min(digits, 2) });
@@ -151,8 +158,8 @@ export function assess(h: HoldingInput): Holding {
     advice = "There is nothing to do from your side. Don't pay anyone who offers to unfreeze it.";
   } else if (h.honeypot) {
     verdict = "blocked";
-    primary = "Coingecko flags this token as a honeypot: people can buy it but can't sell it.";
-    advice = 'Count it as $0. Be wary of any site or message that offers to sell or "unlock" it for you: that is a common scam.';
+    primary = HONEYPOT_WARNING;
+    advice = HONEYPOT_ADVICE;
   } else if (fee >= 0.999) {
     verdict = "blocked";
     primary = "This token takes the whole of every transfer as its fee, so a sale would pay nothing.";
@@ -166,13 +173,18 @@ export function assess(h: HoldingInput): Holding {
     sellableUsd = estimateSellable(offered, h.liquidityUsd);
     if (sellableUsd === 0) {
       verdict = "none";
+      // No reserve figure at all is not the same as a reserve of a few cents: say which it is.
       primary =
-        "It shows a price, but its trading pools hold almost nothing, so you likely can't sell it. Tokens like this sometimes arrive in wallets unasked.";
+        h.liquidityUsd === null
+          ? "It shows a price, but we could not find any of it in trading pools, so it counts as $0 here."
+          : "It shows a price, but its trading pools hold almost nothing, so you likely can't sell it. Tokens like this sometimes arrive in wallets unasked.";
       advice = 'Count it as $0. Be wary of any site or message that offers to swap or "claim" it: that is a common scam.';
     } else {
       // The verdict describes the market. A transfer fee or a frozen part is already taken off the
       // sellable figure and is spelled out in words; a fifth or more lost to either is never "easy".
       const marketKeep = sellableUsd / offered;
+      // "deep" is about this holding, not the market: the holding is small enough next to the reserve
+      // (about 1.4% of it or less) that the model expects a sale to move the price by under 2%.
       const deep = marketKeep >= 0.98;
       const heavyFee = fee >= 0.2;
       verdict = deep ? "easy" : marketKeep >= 0.8 ? "thin" : "hard";
@@ -180,8 +192,8 @@ export function assess(h: HoldingInput): Holding {
       if (deep) {
         // The first sentence must not promise more than the frozen part and the fee allow.
         primary = heavyFee
-          ? `Its market is deep, but the token itself takes ${formatShare(fee)} of every transfer, including your sale.`
-          : `Deep market: ${frozen > 0 ? "the part that isn't frozen would sell" : "you could sell all of it"} at close to this price${fee > 0 ? ", less the token's own fee" : ""}.`;
+          ? `Your holding is small next to its market, but the token itself takes ${formatShare(fee)} of every transfer, including your sale.`
+          : `Small next to its market: selling ${frozen > 0 ? "the part that isn't frozen" : "all of it"} should hardly move the price${fee > 0 ? ". The token's own fee still comes off" : ""}.`;
       } else {
         const lossPct = Math.round((1 - marketKeep) * 100);
         primary = `Its trading pools hold only about ${formatUsd(h.liquidityUsd ?? 0)} of it. Selling ${frozen > 0 ? "all that isn't frozen" : "all of yours"} at once would push the price down: you could lose roughly ${lossPct}%${fee > 0 ? ", before the token's own fee" : ""}.`;
@@ -219,7 +231,7 @@ export function assess(h: HoldingInput): Holding {
     }
     if (h.mintable) powers.push({ phrase: "create more of it", alone: "The issuer can still create more of this token." });
     if (h.permanentDelegate) {
-      powers.push({ phrase: "move or destroy it in any wallet", alone: "A fixed party can move or destroy this token in any wallet, including yours." });
+      powers.push({ phrase: "move or destroy it in any wallet", alone: "Someone chosen by its issuer can move or destroy this token in any wallet, including yours." });
     }
     if (h.pausable && !h.paused) powers.push({ phrase: "pause all transfers of it", alone: "Its issuer can pause all transfers of this token." });
     if (powers.length === 1) extras.push(powers[0].alone);

@@ -14,7 +14,7 @@ function scanRequests(page: Page): string[] {
 test.describe("address input", () => {
   test("the idle page shows the form, the examples, the credit and no result or error", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("How much of your wallet could you actually sell?");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("How much of your Solana wallet could you actually sell?");
     await expect(addressInput(page)).toBeVisible();
     await expect(addressInput(page)).toHaveValue("");
     await expect(addressInput(page)).toHaveAttribute("placeholder", "Paste a Solana wallet address");
@@ -22,7 +22,7 @@ test.describe("address input", () => {
     await expect(checkButton(page)).toHaveText("Check wallet");
     expect(EXAMPLES).toHaveLength(3);
     for (const ex of EXAMPLES) await expect(page.getByRole("button", { name: ex.label, exact: true })).toBeEnabled();
-    await expect(page.getByText("No wallet needed. Any public Solana address works; in a wallet app, yours is under Receive.")).toBeVisible();
+    await expect(page.getByText("New here? Tap an example. To check your own, paste your wallet's address (the wallet's, not a token's): in a wallet app it is under Receive. Nothing to connect, nothing to sign. The examples are real public wallets, chosen because they show the gap clearly.")).toBeVisible();
     const credit = page.getByRole("link", { name: "Data by Coingecko API" });
     await expect(credit).toBeVisible();
     await expect(credit).toHaveAttribute("href", /^https:\/\/www\.coingecko\.com\/en\/api/);
@@ -117,7 +117,7 @@ test.describe("address input", () => {
     await expect(headlineNumber(page, "Paper value")).toHaveText("$31,503");
     await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$1.50");
     await expect(headlineSentence(page)).toHaveText(
-      "Less than 1% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $31,502: some markets are too thin, or missing. 1 token has no price, or no market behind its price.",
+      "Less than 1% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $31,502. 1 token has no price, or no market behind its price.",
     );
   });
 
@@ -129,7 +129,7 @@ test.describe("address input", () => {
     await expect(headlineNumber(page, "Paper value")).toHaveText("$1,003");
     await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$3.00");
     await expect(headlineSentence(page)).toHaveText(
-      "Less than 1% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $1,000: some markets are too thin, or missing. 1 token can't be sold at all: frozen, built not to move, or flagged as a trap. Show that token",
+      "Less than 1% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $1,000. 1 token can't be sold at all: frozen in this wallet. Show that token",
     );
   });
 
@@ -189,7 +189,7 @@ test.describe("address input", () => {
     await expect(headlineNumber(page, "Paper value")).toHaveText("$5,250");
     await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$5,051");
     await expect(headlineSentence(page)).toHaveText(
-      "About 96% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $199: some markets are too thin, or missing.",
+      "About 96% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $199. 1 token is in a market too small to take it at its price.",
     );
   });
 

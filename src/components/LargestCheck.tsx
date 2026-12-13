@@ -87,13 +87,20 @@ export default function LargestCheck({ holdings }: { holdings: Holding[] }) {
         <p className="mt-2 text-white/85">
           Live quotes for {missed > 0 ? `${p.answered} of the ${p.asked}` : `the ${p.answered}`} largest holdings add up to{" "}
           <span className="font-semibold tabular-nums">{formatUsd(p.quoteUsd)}</span>, against a paper value of {formatUsd(p.paperUsd)}. The
-          estimate for the same {missed > 0 ? p.answered : "holdings"} is <span className="font-semibold tabular-nums">{formatUsd(p.estimateUsd)}</span>.
+          estimate for the same {missed > 0 ? `${p.answered} holding${p.answered === 1 ? "" : "s"}` : "holdings"} is{" "}
+          <span className="font-semibold tabular-nums">{formatUsd(p.estimateUsd)}</span>.
           {p.noBuyer > 0 && ` Jupiter found no buyer for ${p.noBuyer} of them, counted as $0.`}
           {missed > 0 && ` ${missed} could not be quoted right now.`}
         </p>
       )}
       {p.state === "done" && p.answered === 0 && (
         <p className="mt-2 text-white/75">Couldn&apos;t get live quotes right now. That says nothing about these tokens. Try again in a moment.</p>
+      )}
+      {p.state !== "idle" && (
+        <p className="mt-2 text-xs text-white/55">
+          A live quote asks Jupiter, a service that searches Solana&apos;s exchanges, what an amount would sell for right now. Nothing is
+          sold.
+        </p>
       )}
     </div>
   );

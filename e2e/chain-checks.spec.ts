@@ -1,5 +1,29 @@
-import { KEYED_URL, advice, allRows, detail, estimate, expect, facts, failedRequest, headlineNumber, headlineSentence, honeypotFlag, openRow, quoteButton, reasons, row, rowAmounts, rowChip, rowToggle, scan, test } from "./fixtures";
-import { M, W } from "./scenarios.mjs";
+import {
+  HONEYPOT_ADVICE,
+  HONEYPOT_FLAG,
+  KEYED_URL,
+  advice,
+  allRows,
+  detail,
+  estimate,
+  expect,
+  facts,
+  failedRequest,
+  headlineNumber,
+  headlineSentence,
+  honeypotAdvice,
+  honeypotFlag,
+  openRow,
+  quoteButton,
+  reasons,
+  row,
+  rowAmounts,
+  rowChip,
+  rowToggle,
+  scan,
+  test,
+} from "./fixtures";
+import { EXAMPLES, M, W, WSOL } from "./scenarios.mjs";
 
 // What the chain itself says about a token: frozen accounts, Token-2022 settings, and who holds it.
 // In W.blocked, W.powers and W.facts every token balance is 1,000 tokens at $1 with $1,000,000 in its pools:
@@ -17,7 +41,7 @@ test.describe("tokens the chain stops from being sold", () => {
     await expect(headlineNumber(page, "Paper value")).toHaveText("$7,150");
     await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$3,436");
     await expect(headlineSentence(page)).toHaveText(
-      "About 48% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $3,714: some markets are too thin, or missing. 4 tokens can't be sold at all: frozen, built not to move, or flagged as a trap. Show those tokens",
+      "About 48% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $3,714. 2 tokens are in markets too small to take them at their price. 4 tokens can't be sold at all: frozen in this wallet, built not to move or paused by the issuer. Show those tokens",
     );
   });
 
@@ -85,7 +109,7 @@ test.describe("tokens the chain stops from being sold", () => {
     // Two fifths of it locked is not "easy", however deep the market.
     await expect(rowChip(r)).toHaveText("Hard to sell");
     await expect(reasons(r)).toHaveText([
-      "Deep market: the part that isn't frozen would sell at close to this price.",
+      "Small next to its market: selling the part that isn't frozen should hardly move the price.",
       "40% of this balance is frozen in this wallet and can't be sold.",
       "The issuer can freeze this token in your wallet, which would stop you moving or selling it.",
     ]);
@@ -105,7 +129,7 @@ test.describe("tokens the chain stops from being sold", () => {
     const r = await openRow(page, "FEE25");
     await expect(rowChip(r)).toHaveText("Hard to sell");
     await expect(rowAmounts(r)).toHaveText("est. $749of $1,000");
-    await expect(reasons(r)).toHaveText(["Its market is deep, but the token itself takes 25% of every transfer, including your sale."]);
+    await expect(reasons(r)).toHaveText(["Your holding is small next to its market, but the token itself takes 25% of every transfer, including your sale."]);
     await expect(estimate(r)).toHaveText("Estimate: about $749 for $1,000 on paper. Roughly $251 is lost because a sale this size pushes the price down and the token takes its fee.");
   });
 
@@ -153,21 +177,21 @@ test.describe("powers an issuer keeps", () => {
     await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$5,144");
     await expect(headlineSentence(page)).toHaveText("Nearly all of this wallet's paper value could be sold at today's prices.");
 
-    await expect(reasons(await openRow(page, "PABL"))).toHaveText(["Deep market: you could sell all of it at close to this price.", "Its issuer can pause all transfers of this token."]);
+    await expect(reasons(await openRow(page, "PABL"))).toHaveText(["Small next to its market: selling all of it should hardly move the price.", "Its issuer can pause all transfers of this token."]);
     await expect(reasons(await openRow(page, "DELG"))).toHaveText([
-      "Deep market: you could sell all of it at close to this price.",
-      "A fixed party can move or destroy this token in any wallet, including yours.",
+      "Small next to its market: selling all of it should hardly move the price.",
+      "Someone chosen by its issuer can move or destroy this token in any wallet, including yours.",
     ]);
     await expect(reasons(await openRow(page, "HOOK"))).toHaveText([
-      "Deep market: you could sell all of it at close to this price.",
+      "Small next to its market: selling all of it should hardly move the price.",
       "Every transfer of this token runs extra code chosen by its issuer, which could block a sale.",
     ]);
     await expect(reasons(await openRow(page, "MANY"))).toHaveText([
-      "Deep market: you could sell all of it at close to this price.",
+      "Small next to its market: selling all of it should hardly move the price.",
       "Its issuer keeps control over it: it can freeze it in your wallet, create more of it and pause all transfers of it.",
     ]);
     await expect(reasons(await openRow(page, "USDC"))).toHaveText([
-      "Deep market: you could sell all of it at close to this price.",
+      "Small next to its market: selling all of it should hardly move the price.",
       "Its issuer keeps special powers over it, such as freezing it or creating more. That is normal for a regulated dollar coin.",
     ]);
   });
@@ -197,6 +221,8 @@ test.describe("powers an issuer keeps", () => {
 });
 
 test.describe("who holds a token (asked for when its row is opened)", () => {
+  // This test counts the first lookup of CONC's holders on this server (answers are kept for ten minutes), so no other
+  // spec file may open a CONC row or ask /api/token about it on the keyless server.
   test("nothing is asked until a row is opened, and SOL is never asked about", async ({ page, mock }) => {
     const since = await mock.seq();
     await scan(page, W.facts);
@@ -230,26 +256,29 @@ test.describe("who holds a token (asked for when its row is opened)", () => {
   test("a token Coingecko flags as a honeypot gets a warning when its row is opened", async ({ page }) => {
     await scan(page, W.facts);
     const r = await openRow(page, "HPOT");
-    await expect(honeypotFlag(r)).toHaveText(
-      "Coingecko flags this token as a honeypot: people can buy it but can't sell it. The estimate here does not take that into account: treat it as $0.",
-    );
+    await expect(honeypotFlag(r)).toHaveText(HONEYPOT_FLAG);
+    await expect(honeypotAdvice(r)).toHaveText(HONEYPOT_ADVICE);
     await expect(facts(r).locator("li")).toHaveText(["Its 10 biggest holders own 97% of it. If they sell first, there is less left for everyone else.", "4,321 wallets hold it."]);
   });
 
   // Was a bug until 13 Dec: the flag arrived when the row was opened and nothing else on the row changed.
-  // Now the chip turns to "Flagged", the estimate is struck through and the warning leads the row. With a paid
-  // key the largest holdings are checked during the wallet check instead (see the last block of this file).
+  // Now the row turns to Can't sell at $0 and the warning leads it. With a key the largest holdings are
+  // checked during the wallet check instead (see the last blocks of this file).
   test("a token flagged as a honeypot is not labelled Easy to sell once the flag is known", async ({ page }) => {
     await scan(page, W.facts);
     const r = row(page, "HPOT");
-    await expect(rowChip(r)).toHaveText("Easy to sell"); // without a paid key the flag is only looked up when the row is opened
+    await expect(rowChip(r)).toHaveText("Easy to sell"); // without a key the flag is only looked up when the row is opened
     await openRow(page, "HPOT");
     await expect(honeypotFlag(r)).toBeVisible();
-    await expect(rowChip(r)).toHaveText("Flagged");
-    await expect(rowAmounts(r).locator("span.line-through")).toHaveCount(1);
+    await expect(rowChip(r)).toHaveText("Can't sell");
+    await expect(rowAmounts(r)).toHaveText("est. $0of $1,000");
+    // The market reasons and the sell sizes go: the token is a trap whatever its market looks like.
+    await expect(reasons(r)).toHaveCount(0);
+    await expect(quoteButton(r)).toHaveCount(0);
     // The flag stays on the row after it is closed.
     await rowToggle(r).click();
-    await expect(rowChip(r)).toHaveText("Flagged");
+    await expect(rowChip(r)).toHaveText("Can't sell");
+    await expect(rowAmounts(r)).toHaveText("est. $0of $1,000");
   });
 
   test("while the lookup runs the row says so; a slow answer still lands", async ({ page }) => {
@@ -268,7 +297,7 @@ test.describe("who holds a token (asked for when its row is opened)", () => {
       const r = await openRow(page, symbol);
       await expect(r.getByText("Looking up who holds it…")).toHaveCount(0);
       await expect(facts(r)).toHaveCount(0);
-      await expect(reasons(r)).toHaveText(["Deep market: you could sell all of it at close to this price."]);
+      await expect(reasons(r)).toHaveText(["Small next to its market: selling all of it should hardly move the price."]);
       await expect(quoteButton(r)).toBeEnabled();
     }
     await page.locator("summary").filter({ hasText: "with no price" }).click();
@@ -323,10 +352,11 @@ test.describe("honeypot flag during the wallet check", () => {
       await expect(headlineNumber(page, "Paper value")).toHaveText("$2,150");
       await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$1,149");
       await expect(headlineSentence(page)).toHaveText(
-        "About 53% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $1,001: some markets are too thin, or missing. 1 token can't be sold at all: frozen, built not to move, or flagged as a trap. Show that token",
+        "About 53% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $1,001. 1 token can't be sold at all: flagged as a trap. Show that token",
       );
       // Asked once for each of the two priced tokens, with the key. SOL is never asked about.
-      const asked = await mock.log({ kind: "cg-info", since: String(since) });
+      // (Only lookups made with the key are counted: other spec files talk to the stand-in at the same time.)
+      const asked = (await mock.log({ kind: "cg-info", since: String(since) })).filter((e) => e.apiKey === "test-key");
       expect(asked.map((e) => e.mint).sort()).toEqual([M.concentrated, M.honeypot].sort());
       expect(asked.every((e) => e.apiKey === "test-key" && e.keyKind === "pro")).toBe(true);
 
@@ -354,11 +384,51 @@ test.describe("honeypot flag during the wallet check", () => {
   test("without a key nothing is asked during the check, and the token is flagged when its row is opened", async ({ page, mock }) => {
     const since = await mock.seq();
     await scan(page, W.trap);
-    expect(await mock.log({ kind: "cg-info", since: String(since) })).toEqual([]);
+    // Nothing about this wallet's tokens (other spec files talk to the stand-in at the same time, about theirs).
+    const about = [M.honeypot, M.concentrated, WSOL];
+    expect((await mock.log({ kind: "cg-info", since: String(since) })).filter((e) => about.includes(e.mint ?? "") && !e.apiKey)).toEqual([]);
     const r = row(page, "HPOT");
     await expect(rowChip(r)).toHaveText("Easy to sell");
     await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$2,147");
     await openRow(page, "HPOT");
-    await expect(rowChip(r)).toHaveText("Flagged");
+    await expect(rowChip(r)).toHaveText("Can't sell");
+  });
+
+  // Was a bug until 13 Dec (round-2 QA S2): without a key the flag lived inside the row only, and the card above kept
+  // counting the token. W.trap: 1 SOL ($150.00) + CONC ($998.50) + HPOT ($998.50) = $2,147.00; without HPOT, $1,148.50.
+  test("without a key: once a token is flagged, the card stops counting it as sellable", async ({ page }) => {
+    await scan(page, W.trap);
+    await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$2,147");
+    const r = await openRow(page, "HPOT");
+    await expect(honeypotFlag(r)).toBeVisible();
+    await expect(headlineNumber(page, "Paper value")).toHaveText("$2,150");
+    await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$1,149", { timeout: 3000 });
+    await expect(headlineSentence(page)).toHaveText(
+      "About 53% of this wallet's paper value could be sold today. Selling everything at once would lose roughly $1,001. 1 token can't be sold at all: flagged as a trap. Show that token",
+    );
+    // The wallet-wide live check leaves it out: a quote can't see that a token is a trap.
+    await expect(page.getByRole("button", { name: "Check the 2 largest holdings with live quotes" })).toBeVisible();
+  });
+
+  // Was a bug until 13 Dec (same finding): the flagged row still offered an estimate and a live quote.
+  test("without a key: a flagged row no longer offers a sell-size estimate or a live quote", async ({ page }) => {
+    await scan(page, W.trap);
+    const r = await openRow(page, "HPOT");
+    await expect(honeypotFlag(r)).toBeVisible();
+    await expect(estimate(r)).toHaveCount(0, { timeout: 3000 });
+    await expect(quoteButton(r)).toHaveCount(0, { timeout: 3000 });
+  });
+});
+
+test.describe("the sentence under the two numbers", () => {
+  // Was a bug until 13 Dec (round-2 QA note): the sentence always blamed "some markets are too thin, or missing".
+  // It now names only what applies to the wallet (src/lib/summary.ts).
+  test("when the whole gap is a token that can't be sold, thin or missing markets are not blamed", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: EXAMPLES[2].label, exact: true }).click();
+    // 0.02 SOL ($3.00, deep market) + 1,000 FROZ at $1 ($1,000,000 in its pools), frozen in the wallet.
+    await expect(headlineNumber(page, "Sellable now (est.)")).toHaveText("$3.00");
+    await expect(headlineSentence(page)).toContainText("1 token can't be sold at all");
+    await expect(headlineSentence(page)).not.toContainText("markets are too thin, or missing", { timeout: 2000 });
   });
 });

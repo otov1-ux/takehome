@@ -498,7 +498,7 @@ function Credit({ keyless, roomy = false }: { keyless: boolean; roomy?: boolean 
   return (
     <>
       <a
-        href={`https://www.coingecko.com/en/api/?utm_source=${encodeURIComponent(APP_NAME.toLowerCase().replace(/\s+/g, "-"))}&utm_medium=referral`}
+        href={`https://www.coingecko.com/en/api/?utm_source=${encodeURIComponent(APP_NAME.toLowerCase().replace(/ +/g, "-"))}&utm_medium=referral`}
         target="_blank"
         rel="noopener noreferrer"
         className={link}

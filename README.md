@@ -51,7 +51,6 @@ These have run against the real Solana, Coingecko and Jupiter services on the de
 ## Written, not yet run for real
 
 - Wallet connect through Wallet Standard (it reads the public address only). It has not been run with a real wallet extension.
-- On phones, where browsers have no wallet extensions, a "Have Phantom? Open this page in it" link uses Phantom's documented browse deeplink. It has not been tried on a phone.
 - With a Coingecko key, the holdings that would sell for the most are checked for Coingecko's honeypot flag during the wallet check itself (two with a free Demo key, five with a paid key). This is tested against a stand-in for Coingecko; it has not run with a real key.
 
 ## How Coingecko API is used

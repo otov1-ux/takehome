@@ -243,42 +243,15 @@ test.describe("wallet connect (Wallet Standard)", () => {
   });
 });
 
-// On a phone there is no wallet extension. A deployment that knows its public address offers a link that opens
-// the page inside Phantom's own browser, where Connect works.
-test.describe("the 'Open in Phantom' link", () => {
-  const link = (page: Page) => page.getByRole("link", { name: "Have Phantom? Open this page in it" });
-  // Phantom's documented form: https://phantom.app/ul/browse/<url>?ref=<ref>, both parts URL-encoded.
-  const HREF = "https://phantom.app/ul/browse/https%3A%2F%2Fsellable.example%2F?ref=https%3A%2F%2Fsellable.example";
+// A link that opened the page inside Phantom's own browser was removed on 13 Dec: it could not be tried on a phone
+// before submitting. On a phone with no wallet extension the page offers the examples and the address box only.
+test.describe("on a phone with no wallet", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test.describe("on a touch screen", () => {
-    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-    test("shown when no wallet is on the page, at least 40 px tall, pointing at the deployment's own address", async ({ page }) => {
-      await page.goto(`${DEMO_URL}/`); // this server is told it lives at https://sellable.example
-      await expect(link(page)).toBeVisible();
-      await expect(link(page)).toHaveAttribute("href", HREF);
-      expect((await link(page).boundingBox())!.height).toBeGreaterThanOrEqual(40);
-      // It leaves the page the visitor is on alone: no new tab, nothing checked.
-      await expect(link(page)).not.toHaveAttribute("target", "_blank");
-    });
-
-    test("not shown once a wallet is on the page: its Connect button is there instead", async ({ page }) => {
-      await injectWallets(page, [{ name: "Phantasm", accounts: [{ address: W.walletA }] }]);
-      await page.goto(`${DEMO_URL}/`);
-      await expect(page.getByRole("button", { name: "Connect Phantasm" })).toBeVisible();
-      await expect(link(page)).toHaveCount(0);
-    });
-
-    test("not shown by a server that does not know its public address", async ({ page }) => {
-      await page.goto("/");
-      await expect(page.getByRole("button", { name: /^Example:/ }).first()).toBeVisible();
-      await expect(link(page)).toHaveCount(0);
-    });
-  });
-
-  test("not shown on a screen used with a mouse", async ({ page }) => {
+  test("no link leads to a wallet app", async ({ page }) => {
     await page.goto(`${DEMO_URL}/`);
     await expect(page.getByRole("button", { name: /^Example:/ }).first()).toBeVisible();
-    await expect(page.locator("a", { hasText: "Have Phantom? Open this page in it" })).toBeHidden();
+    await expect(page.locator('a[href*="phantom.app"]')).toHaveCount(0);
+    await expect(page.getByText("Have Phantom?")).toHaveCount(0);
   });
 });

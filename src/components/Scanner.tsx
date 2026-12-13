@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallets } from "@/lib/useWallets";
 import { formatUsd, isSolanaAddress, type Holding, type Summary } from "@/lib/sellable";
 import { APP_NAME } from "@/lib/brand";
-import { phantomBrowseLink } from "@/lib/links";
 import { EXAMPLES } from "@/lib/examples";
 import { readAddressInput } from "@/lib/input";
 import { applyFlags, blockedReasons, isFlagged, summaryWords, type Flags } from "@/lib/summary";
@@ -66,7 +65,7 @@ const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const WORD_JOINER = String.fromCharCode(0x2060);
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
-export default function Scanner({ initialAddress = "", siteUrl = "" }: { initialAddress?: string; siteUrl?: string }) {
+export default function Scanner({ initialAddress = "" }: { initialAddress?: string }) {
   const { wallets, connect } = useWallets();
   const [address, setAddress] = useState(initialAddress);
   const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
@@ -299,15 +298,6 @@ export default function Scanner({ initialAddress = "", siteUrl = "" }: { initial
             {ex.label}
           </button>
         ))}
-        {/* Phones only, and after the examples: it leads to another app. */}
-        {wallets.length === 0 && siteUrl.startsWith("https://") && (
-          <a
-            href={phantomBrowseLink(siteUrl)}
-            className="hidden items-center justify-center rounded-lg border border-white/15 px-3 py-1.5 text-white hover:border-white/40 pointer-coarse:flex pointer-coarse:min-h-10"
-          >
-            Have Phantom? Open this page in it
-          </a>
-        )}
       </div>
       <p className="mt-2 text-xs text-white/60">
         New here? Tap an example. To check your own, paste your wallet&apos;s address (the wallet&apos;s, not a token&apos;s): in a

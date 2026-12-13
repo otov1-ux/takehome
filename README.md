@@ -15,7 +15,26 @@ Built for Long Tail, the Coingecko API hackathon on Solana run with Superteam (C
 
 ## Screenshots
 
-[screenshots: retaken from the deployed app after this change]
+Taken from the live app on 13 Dec 2026, in a phone-width browser. In all four, prices, market figures and holder figures are Data by Coingecko API (on-chain data provided by GeckoTerminal); the first shows the credit as it appears in the app.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/example-wallet-result.jpg" alt="Example wallet: $11,358 on paper next to about $8,266 sellable, with the summary sentence and the Coingecko credit" /></td>
+<td width="50%"><img src="docs/screenshots/one-token-live-quote-and-market.jpg" alt="One token opened: Hard to sell, its pools hold about $45,424 of it, a live Jupiter quote of $4,906 for half of it, its largest market and its holders" /></td>
+</tr>
+<tr>
+<td>Example 1: paper value next to estimated sellable value, and why they differ.</td>
+<td>One token opened: why it sells for less, what selling half would pay (estimate and live Jupiter quote), a link to sell it on Jupiter, its largest market and its holders.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/no-market-no-buyer.jpg" alt="A token priced at $32,676 on paper with No market: its pools hold $0.51 and Jupiter finds no buyer" /></td>
+<td width="50%"><img src="docs/screenshots/frozen-token.jpg" alt="A token frozen in the wallet, marked Can't sell and counted as $0" /></td>
+</tr>
+<tr>
+<td>Example 2: a price with no market behind it. Count it as $0; Jupiter finds no buyer either.</td>
+<td>Example 3: a token frozen in the wallet, read from Solana. It can't be sold, so it counts as $0.</td>
+</tr>
+</table>
 
 ## What works today
 

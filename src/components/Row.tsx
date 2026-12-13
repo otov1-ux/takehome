@@ -163,7 +163,8 @@ export default function Row({ h, open, onToggle, flag, onFlag }: RowProps) {
           {!flagged && h.advice && <p className="mt-2 rounded-lg bg-white/5 px-3 py-2 text-white/85">{h.advice}</p>}
           {/* The sell sizes come before the facts that load a moment later, so the box does not move under a finger. */}
           {!flagged && <SellSize h={h} />}
-          <Market h={h} />
+          {/* Not for a token with no market behind its price: a pool with a few trades in it would only muddle that. */}
+          {h.verdict !== "none" && <Market h={h} />}
           {h.mint !== SOL_MINT && <TokenFacts mint={h.mint} onWarning={onFlag} />}
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-white/55">
             <dt>Balance</dt>

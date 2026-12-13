@@ -203,6 +203,7 @@ export const M = {
   mktQuoteSide: m("MktQuoteSide", "Mqsd"),
   mktHostile: m("MktHosti1e", "Mhos"),
   mktBadAddress: m("MktBadAddress", "Mbad"),
+  mktEmpty: m("MktEmpty", "Memp"),
   // the wallet-wide live check
   bigA: m("BigA", "BigA"),
   bigB: m("BigB", "BigB"),
@@ -392,6 +393,8 @@ export const MINTS = {
     },
   }),
   [M.mktBadAddress]: plain("MKTE", "Market Bad Address", { pool: { address: "https://evil.example/pool", buyers: 1, sellers: 1 } }),
+  // A price with almost nothing behind it, and still a "largest market" with a few trades in it.
+  [M.mktEmpty]: plain("MKTF", "Market Empty", { reserve: "0.51", vol: "4.63", pool: { address: addr("Poo1Empty", "Pemp"), dex: "orca", buyers: 4, sellers: 1, change: "2" } }),
   [M.oneHolder]: plain("ONE", "One Holder", { info: { holders: 1, top10: "100", honeypot: false } }),
   [M.factsBusy]: plain("FBSY", "Facts Busy", { infoTrouble: { kind: "status", status: 429 } }),
   [M.factsDown]: plain("FDWN", "Facts Down", { infoTrouble: { kind: "status", status: 500 } }),
@@ -677,7 +680,7 @@ export const WALLETS = {
   [W.trapDemo]: { lamports: "1000000000", accounts: [[M.demoFake, "31502"], [M.demoTrap, "1000"], [M.demoPlain, "500"]] },
   [W.market]: {
     lamports: "1000000000",
-    accounts: [[M.mktBusy, "1000"], [M.mktQuiet, "1000"], [M.mktQuoteSide, "1000"], [M.mktHostile, "1000"], [M.mktBadAddress, "1000"]],
+    accounts: [[M.mktBusy, "1000"], [M.mktQuiet, "1000"], [M.mktQuoteSide, "1000"], [M.mktHostile, "1000"], [M.mktBadAddress, "1000"], [M.mktEmpty, "1000"]],
   },
   // 100 ordinary tokens and then one that is frozen in the wallet: past the keyless limit of 89 in the order Solana gives them.
   [W.frozenLast]: { lamports: "1000000000", bulk: { tag: "K", count: 100, uiAmount: "10" }, accounts: [[M.frozen, "1000", "frozen"]] },

@@ -120,6 +120,37 @@ const below = (entries: string[], px: number) => entries.filter((e) => Number(e.
 
 test.describe("layout at 320, 390, 768 and 1280 px", () => {
   for (const width of WIDTHS) {
+    test(`${width}px: the brackets of the GeckoTerminal credit stay on the lines of the link's first and last words`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await scan(page, W.happy);
+      const gaps = await summaryCard(page)
+        .getByRole("link", { name: "on-chain data provided by GeckoTerminal" })
+        .evaluate((a) => {
+          const middle = (r: DOMRect) => r.top + r.height / 2;
+          const charRect = (node: ChildNode | null, at: "first" | "last") => {
+            if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+            const text = node.textContent ?? "";
+            const i = at === "first" ? text.indexOf("(") : text.lastIndexOf(")");
+            if (i < 0) return null;
+            const range = document.createRange();
+            range.setStart(node, i);
+            range.setEnd(node, i + 1);
+            return range.getBoundingClientRect();
+          };
+          const parts = a.getClientRects();
+          const open = charRect(a.previousSibling, "first");
+          const close = charRect(a.nextSibling, "last");
+          return {
+            open: open ? Math.abs(middle(open) - middle(parts[0])) : null,
+            close: close ? Math.abs(middle(close) - middle(parts[parts.length - 1])) : null,
+          };
+        });
+      expect(gaps.open, "opening bracket found next to the link").not.toBeNull();
+      expect(gaps.close, "closing bracket found next to the link").not.toBeNull();
+      expect(gaps.open!, "opening bracket on the line of the link's first word").toBeLessThan(4);
+      expect(gaps.close!, "closing bracket on the line of the link's last word").toBeLessThan(4);
+    });
+
     test(`${width}px: idle, error and loading states fit`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");

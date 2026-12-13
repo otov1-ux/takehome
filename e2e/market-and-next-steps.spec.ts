@@ -68,6 +68,14 @@ test.describe("each token's largest market (Coingecko's top pool)", () => {
     await expect(market(r)).toHaveCount(0);
   });
 
+  test("a token with no market behind its price shows no market facts, even when it has a pool", async ({ page }) => {
+    await scan(page, W.market);
+    const r = await openRow(page, "MKTF");
+    await expect(reasons(r).first()).toContainText("its trading pools hold almost nothing");
+    await expect(market(r)).toHaveCount(0);
+    await expect(r.getByRole("link", { name: "See this market on GeckoTerminal" })).toHaveCount(0);
+  });
+
   test("a hostile pool name is shown as plain text; odd figures and a bad pool address are left out", async ({ page }) => {
     await scan(page, W.market);
     const r = await openRow(page, "MKTD");

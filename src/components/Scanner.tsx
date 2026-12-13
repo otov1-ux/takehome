@@ -508,9 +508,10 @@ function Credit({ keyless, roomy = false }: { keyless: boolean; roomy?: boolean 
       {keyless && (
         <>
           {" "}
-          {/* A word joiner on each side keeps the brackets on the same line as the link. */}
+          {/* A word joiner on each side keeps the brackets on the same line as the link's first and last words.
+              That only works if the link is an ordinary inline box, which may break inside, not an inline block. */}
           {`(${WORD_JOINER}`}
-          <a href="https://www.geckoterminal.com" target="_blank" rel="noopener noreferrer" className={link}>
+          <a href="https://www.geckoterminal.com" target="_blank" rel="noopener noreferrer" className="py-1 underline underline-offset-2">
             on-chain data provided by GeckoTerminal
           </a>
           {`${WORD_JOINER})`}
